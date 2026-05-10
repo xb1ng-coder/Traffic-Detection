@@ -1,0 +1,323 @@
+<template>
+  <div class="dashboard">
+    <!-- 顶部栏 -->
+    <header class="header">
+      <div class="header-left">
+        <h1>交通事件检测系统</h1>
+        <span class="status-badge" :class="statusClass">{{ statusText }}</span>
+      </div>
+      <div class="header-right">
+        <label class="upload-btn">
+          📁 上传视频
+          <input type="file" accept="video/*" @change="handleUpload" hidden />
+        </label>
+        <select v-model="selectedVideo" class="video-select">
+          <option value="">-- 选择视频 --</option>
+          <option v-for="v in videos" :key="v.filepath" :value="v.filepath">
+            {{ v.filename }} ({{ v.size_mb }}MB)
+          </option>
+        </select>
+        <button class="btn btn-start" @click="startDetection" :disabled="!selectedVideo || isRunning">
+          ▶ 开始检测
+        </button>
+        <button class="btn btn-stop" @click="stopDetection" :disabled="!isRunning">
+          ■ 停止
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体内容 -->
+    <div class="main-content">
+      <!-- 左侧：视频 + 控制 -->
+      <div class="left-panel">
+        <VideoPlayer :is-running="isRunning" />
+      </div>
+
+      <!-- 右侧：事件 + 性能 + 图表 -->
+      <div class="right-panel">
+        <StatsPanel :stats="stats" :frame-data="frameData" />
+        <EventPanel :events="frameData" />
+        <ChartPanel :chart-data="chartData" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import axios from 'axios'
+import VideoPlayer from '../components/VideoPlayer.vue'
+import StatsPanel from '../components/StatsPanel.vue'
+import EventPanel from '../components/EventPanel.vue'
+import ChartPanel from '../components/ChartPanel.vue'
+
+const videos = ref([])
+const selectedVideo = ref('')
+const status = ref('idle')
+const stats = ref({})
+const frameData = ref({})
+const chartData = ref({
+  fps_history: [],
+  cpu_history: [],
+  track_history: [],
+  event_history: [],
+})
+let eventSource = null
+let statsTimer = null
+
+const isRunning = computed(() => status.value === 'running')
+const statusText = computed(() => {
+  const map = { idle: '待命', running: '检测中', completed: '已完成', error: '错误' }
+  return map[status.value] || status.value
+})
+const statusClass = computed(() => `status-${status.value}`)
+
+async function fetchVideos() {
+  try {
+    const res = await axios.get('/api/videos')
+    videos.value = res.data.videos
+  } catch (e) {
+    console.error('获取视频列表失败', e)
+  }
+}
+
+async function handleUpload(e) {
+  const file = e.target.files[0]
+  if (!file) return
+  const formData = new FormData()
+  formData.append('file', file)
+  try {
+    const res = await axios.post('/api/upload', formData)
+    alert(`上传成功: ${res.data.filename}`)
+    await fetchVideos()
+    selectedVideo.value = res.data.filepath
+  } catch (e) {
+    alert('上传失败: ' + (e.response?.data?.error || e.message))
+  }
+}
+
+async function startDetection() {
+  if (!selectedVideo.value) return
+  try {
+    await axios.post('/api/detection/start', { video_path: selectedVideo.value })
+    connectSSE()
+    startStatsPolling()
+  } catch (e) {
+    alert('启动失败: ' + (e.response?.data?.error || e.message))
+  }
+}
+
+async function stopDetection() {
+  try {
+    await axios.post('/api/detection/stop')
+  } catch (e) {
+    console.error('停止失败', e)
+  }
+}
+
+async function fetchStatus() {
+  try {
+    const res = await axios.get('/api/detection/status')
+    status.value = res.data.status
+    stats.value = res.data.stats
+    if (res.data.error_msg) {
+      console.error('检测错误:', res.data.error_msg)
+    }
+  } catch (e) {
+    console.error('获取状态失败', e)
+  }
+}
+
+async function fetchStats() {
+  try {
+    const res = await axios.get('/api/detection/stats')
+    stats.value = res.data.stats
+    chartData.value = res.data.chart_data
+    frameData.value = res.data.events
+  } catch (e) {
+    // ignore
+  }
+}
+
+function connectSSE() {
+  if (eventSource) eventSource.close()
+  eventSource = new EventSource('/api/stream/events')
+  eventSource.onmessage = (e) => {
+    try {
+      const data = JSON.parse(e.data)
+      if (data.type === 'detection_end') {
+        status.value = data.status
+        stopStatsPolling()
+        return
+      }
+      frameData.value = data
+      status.value = 'running'
+    } catch (err) {
+      // ignore
+    }
+  }
+  eventSource.onerror = () => {
+    eventSource.close()
+    fetchStatus()
+  }
+}
+
+function startStatsPolling() {
+  stopStatsPolling()
+  statsTimer = setInterval(fetchStats, 2000)
+}
+
+function stopStatsPolling() {
+  if (statsTimer) {
+    clearInterval(statsTimer)
+    statsTimer = null
+  }
+}
+
+onMounted(() => {
+  fetchVideos()
+  fetchStatus()
+})
+
+onUnmounted(() => {
+  if (eventSource) eventSource.close()
+  stopStatsPolling()
+})
+</script>
+
+<style scoped>
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: linear-gradient(135deg, #1a2a3a 0%, #0f1923 100%);
+  border-bottom: 1px solid #2a3a4a;
+  flex-shrink: 0;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.header-left h1 {
+  font-size: 18px;
+  font-weight: 600;
+  background: linear-gradient(90deg, #4fc3f7, #81d4fa);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.status-badge {
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-idle { background: #37474f; color: #90a4ae; }
+.status-running { background: #1b5e20; color: #69f0ae; animation: pulse 1.5s infinite; }
+.status-completed { background: #0d47a1; color: #64b5f6; }
+.status-error { background: #b71c1c; color: #ef9a9a; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-btn {
+  padding: 6px 14px;
+  background: #1a2a3a;
+  border: 1px solid #3a4a5a;
+  border-radius: 6px;
+  color: #81d4fa;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+}
+.upload-btn:hover {
+  background: #2a3a4a;
+  border-color: #4fc3f7;
+}
+
+.video-select {
+  padding: 6px 10px;
+  background: #1a2a3a;
+  border: 1px solid #3a4a5a;
+  border-radius: 6px;
+  color: #e0e6ed;
+  font-size: 13px;
+  min-width: 180px;
+}
+.video-select option {
+  background: #1a2a3a;
+}
+
+.btn {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn-start {
+  background: #1b5e20;
+  color: #69f0ae;
+}
+.btn-start:hover:not(:disabled) {
+  background: #2e7d32;
+}
+.btn-stop {
+  background: #b71c1c;
+  color: #ef9a9a;
+}
+.btn-stop:hover:not(:disabled) {
+  background: #c62828;
+}
+
+.main-content {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  gap: 0;
+}
+
+.left-panel {
+  flex: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid #2a3a4a;
+}
+
+.right-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow-y: auto;
+  min-width: 320px;
+  max-width: 420px;
+}
+</style>

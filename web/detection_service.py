@@ -1,0 +1,262 @@
+"""
+后台检测服务：管理 Tracker 的启停、共享状态、帧数据缓存
+"""
+import os
+import sys
+import threading
+import time
+import json
+import cv2
+import numpy as np
+
+# 确保项目路径可导入
+_PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+_APP_MAIN_DIR = os.path.join(_PROJECT_DIR, 'application', 'main')
+if _APP_MAIN_DIR not in sys.path:
+    sys.path.insert(0, _APP_MAIN_DIR)
+
+from infrastructure.handlers.track import Tracker
+from infrastructure.detectors.intrusion_detector import parse_roi_string
+
+
+class DetectionService:
+    """单例式检测服务，管理一次检测任务的全生命周期"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._thread = None
+        self._stop_event = threading.Event()
+
+        # 任务状态
+        self.status = 'idle'  # idle / running / completed / error
+        self.error_msg = ''
+
+        # 视频源信息
+        self.video_path = ''
+        self.video_name = ''
+
+        # 最新帧缓存 (JPEG bytes)
+        self._latest_frame = None
+        self._latest_frame_lock = threading.Lock()
+
+        # 最新事件数据
+        self._latest_events = {}
+        self._latest_events_lock = threading.Lock()
+
+        # SSE 事件订阅者列表
+        self._sse_clients = []
+        self._sse_clients_lock = threading.Lock()
+
+        # 累计统计
+        self.stats = {
+            'total_frames': 0,
+            'total_parked': 0,
+            'total_slow': 0,
+            'total_wrong_way': 0,
+            'total_intrusion': 0,
+            'congestion_frames': 0,
+            'total_events': 0,
+            'fps': 0,
+            'avg_latency_ms': 0,
+            'cpu_percent': 0,
+            'mem_mb': 0,
+            'track_count': 0,
+        }
+
+        # 帧级历史 (用于图表，保留最近 200 帧)
+        self._fps_history = []
+        self._cpu_history = []
+        self._track_history = []
+        self._event_history = []  # 每帧事件数
+
+    @property
+    def is_running(self):
+        return self.status == 'running'
+
+    def start_detection(self, video_path, **kwargs):
+        """启动检测任务（后台线程）"""
+        with self._lock:
+            if self.status == 'running':
+                return False, '检测任务正在运行中'
+
+            self._reset_state()
+            self.video_path = video_path
+            self.video_name = os.path.basename(video_path)
+            self.status = 'running'
+            self._stop_event.clear()
+
+            self._thread = threading.Thread(
+                target=self._run_detection,
+                args=(video_path,),
+                kwargs=kwargs,
+                daemon=True,
+            )
+            self._thread.start()
+            return True, '检测任务已启动'
+
+    def stop_detection(self):
+        """停止当前检测任务"""
+        if self.status != 'running':
+            return False, '没有正在运行的检测任务'
+        self._stop_event.set()
+        return True, '正在停止检测任务...'
+
+    def get_latest_frame(self):
+        """获取最新的 JPEG 帧（用于 MJPEG 流）"""
+        with self._latest_frame_lock:
+            return self._latest_frame
+
+    def get_latest_events(self):
+        """获取最新的事件数据"""
+        with self._latest_events_lock:
+            return self._latest_events.copy()
+
+    def add_sse_client(self, client_queue):
+        """添加 SSE 客户端队列"""
+        with self._sse_clients_lock:
+            self._sse_clients.append(client_queue)
+
+    def remove_sse_client(self, client_queue):
+        """移除 SSE 客户端队列"""
+        with self._sse_clients_lock:
+            if client_queue in self._sse_clients:
+                self._sse_clients.remove(client_queue)
+
+    def _reset_state(self):
+        self._latest_frame = None
+        self._latest_events = {}
+        self._sse_clients = []
+        self.stats = {
+            'total_frames': 0,
+            'total_parked': 0,
+            'total_slow': 0,
+            'total_wrong_way': 0,
+            'total_intrusion': 0,
+            'congestion_frames': 0,
+            'total_events': 0,
+            'fps': 0,
+            'avg_latency_ms': 0,
+            'cpu_percent': 0,
+            'mem_mb': 0,
+            'track_count': 0,
+        }
+        self._fps_history = []
+        self._cpu_history = []
+        self._track_history = []
+        self._event_history = []
+        self.error_msg = ''
+
+    def _frame_callback(self, frame, frame_data):
+        """Tracker 每帧回调：缓存帧数据、推送 SSE"""
+        # 编码为 JPEG
+        _, jpeg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        jpeg_bytes = jpeg.tobytes()
+
+        with self._latest_frame_lock:
+            self._latest_frame = jpeg_bytes
+
+        with self._latest_events_lock:
+            self._latest_events = frame_data
+
+        # 更新统计
+        self.stats['total_frames'] = frame_data['frame_idx'] + 1
+        self.stats['fps'] = round(1000 / frame_data['latency_ms'], 1) if frame_data['latency_ms'] > 0 else 0
+        self.stats['avg_latency_ms'] = frame_data['latency_ms']
+        self.stats['cpu_percent'] = frame_data['cpu_percent']
+        self.stats['mem_mb'] = frame_data['mem_mb']
+        self.stats['track_count'] = frame_data['track_count']
+
+        # 历史数据（最近200帧）
+        self._fps_history.append(self.stats['fps'])
+        self._cpu_history.append(frame_data['cpu_percent'])
+        self._track_history.append(frame_data['track_count'])
+        event_count = sum(1 for t in frame_data.get('tracks', []) if any(t.get('events', {}).values()))
+        self._event_history.append(event_count)
+        for h in [self._fps_history, self._cpu_history, self._track_history, self._event_history]:
+            if len(h) > 200:
+                h.pop(0)
+
+        # 推送 SSE
+        sse_data = json.dumps(frame_data, ensure_ascii=False)
+        dead_clients = []
+        with self._sse_clients_lock:
+            for q in self._sse_clients:
+                try:
+                    q.put_nowait(sse_data)
+                except Exception:
+                    dead_clients.append(q)
+            for q in dead_clients:
+                self._sse_clients.remove(q)
+
+    def _run_detection(self, video_path, **kwargs):
+        """后台线程中运行 Tracker"""
+        try:
+            project_dir = _PROJECT_DIR
+            yolo_weights = kwargs.get('yolo_weights') or os.path.join(project_dir, 'models', 'yolov5s.pt')
+            deep_sort_weights = kwargs.get('deep_sort_weights') or os.path.join(project_dir, 'models', 'ckpt.t7')
+            deep_sort_config = os.path.join(project_dir, 'settings', 'deep_sort.yaml')
+            output = kwargs.get('output') or os.path.join(project_dir, 'application', 'main', 'inference', 'output')
+
+            import torch
+
+            tracker = Tracker(
+                source=video_path,
+                yolo_weights=yolo_weights,
+                deep_sort_config=deep_sort_config,
+                deep_sort_weights=deep_sort_weights,
+                output=output,
+                conf_thres=kwargs.get('conf_thres', 0.35),
+                iou_thres=kwargs.get('iou_thres', 0.5),
+                classes=[1, 2, 3, 5, 7],
+                imgsz=640,
+                device='',
+                show_vid=False,
+                save_vid=True,
+                parking_min_displacement=kwargs.get('parking_min_displacement', 5.0),
+                parking_consecutive_frames=kwargs.get('parking_consecutive_frames', 30),
+                speed_threshold=kwargs.get('speed_threshold', 3.0),
+                congestion_count=kwargs.get('congestion_count', 3),
+                congestion_history=kwargs.get('congestion_history', 10),
+                wrong_way_direction=kwargs.get('wrong_way_direction'),
+                wrong_way_frames=kwargs.get('wrong_way_frames', 5),
+                wrong_way_displacement=kwargs.get('wrong_way_displacement', 2.0),
+                roi_points=parse_roi_string(kwargs['roi']) if kwargs.get('roi') else None,
+                upper_ratio=kwargs.get('upper_ratio', 0.4),
+                lower_ratio=kwargs.get('lower_ratio', 0.9231),
+                model_type=kwargs.get('model_type', 'auto'),
+                frame_skip=kwargs.get('frame_skip', 0),
+                frame_callback=self._frame_callback,
+            )
+
+            with torch.no_grad():
+                tracker.detect()
+
+            self.status = 'completed'
+        except StopIteration:
+            self.status = 'completed'
+        except Exception as e:
+            self.status = 'error'
+            self.error_msg = str(e)
+            import traceback
+            traceback.print_exc()
+        finally:
+            # 通知 SSE 客户端任务结束
+            with self._sse_clients_lock:
+                for q in self._sse_clients:
+                    try:
+                        q.put_nowait(json.dumps({'type': 'detection_end', 'status': self.status}))
+                    except Exception:
+                        pass
+
+    def get_chart_data(self):
+        """获取图表数据"""
+        return {
+            'fps_history': self._fps_history[-100:],
+            'cpu_history': self._cpu_history[-100:],
+            'track_history': self._track_history[-100:],
+            'event_history': self._event_history[-100:],
+        }
+
+
+# 全局单例
+detection_service = DetectionService()

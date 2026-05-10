@@ -54,7 +54,8 @@ class Tracker:
                  parking_min_displacement=5.0, parking_consecutive_frames=30,
                  speed_threshold=3.0, congestion_count=3, congestion_history=10,
                  wrong_way_direction=None, wrong_way_frames=5, wrong_way_displacement=2.0,
-                 roi_points=None, model_type='auto', frame_skip=0):
+                 roi_points=None, model_type='auto', frame_skip=0,
+                 frame_callback=None):
         self.source = source
         self.yolo_weights = yolo_weights
         self.deep_sort_config = deep_sort_config
@@ -80,6 +81,57 @@ class Tracker:
         self.roi_points = roi_points
         self.model_type = model_type
         self.frame_skip = frame_skip
+        self.frame_callback = frame_callback
+
+    def _build_frame_data(self, frame_idx, im0, frame_start, process,
+                          parking_detector, congestion_detector,
+                          wrong_way_detector, intrusion_detector,
+                          current_ids, outputs, names):
+        """构建单帧的回调数据（事件信息 + 性能指标）"""
+        latency_ms = (time_sync() - frame_start) * 1000
+        cpu_pct = process.cpu_percent()
+        mem_rss = process.memory_info().rss / (1024 * 1024)
+
+        tracks = []
+        if outputs is not None and len(outputs) > 0:
+            for output in outputs:
+                track_id = int(output[4])
+                cls = int(output[5])
+                c = cls
+                events = {
+                    'is_parked': parking_detector.is_parked.get(track_id, False),
+                    'is_slow': congestion_detector.is_slow.get(track_id, False),
+                    'is_wrong_way': wrong_way_detector.is_wrong_way.get(track_id, False) if wrong_way_detector else False,
+                    'is_intruding': intrusion_detector.is_intruding.get(track_id, False) if intrusion_detector else False,
+                }
+                _names_dict = dict(enumerate(names)) if isinstance(names, list) else names
+                tracks.append({
+                    'track_id': track_id,
+                    'class_id': cls,
+                    'class_name': _names_dict.get(c, f'class_{c}'),
+                    'bbox': output[0:4].tolist() if hasattr(output[0:4], 'tolist') else list(output[0:4]),
+                    'events': events,
+                })
+
+        congestion_status = {}
+        if congestion_detector:
+            congestion_status = {
+                'is_congested': congestion_detector.is_congested,
+                'slow_count': congestion_detector.slow_count,
+                'status_text': congestion_detector.get_status_text() if hasattr(congestion_detector, 'get_status_text') else '',
+            }
+
+        return {
+            'frame_idx': frame_idx,
+            'latency_ms': round(latency_ms, 1),
+            'cpu_percent': round(cpu_pct, 1),
+            'mem_mb': round(mem_rss, 1),
+            'tracks': tracks,
+            'congestion': congestion_status,
+            'wrong_way_count': len(wrong_way_detector.get_wrong_way_ids()) if wrong_way_detector else 0,
+            'intrusion_count': intrusion_detector.intrusion_count if intrusion_detector else 0,
+            'track_count': len(outputs) if outputs is not None else 0,
+        }
 
     @staticmethod
     def _auto_detect_model_type(weights_path):
@@ -429,6 +481,19 @@ class Tracker:
                             cur_save_path += '.mp4'
                         vid_writer[vi] = cv2.VideoWriter(cur_save_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
                     vid_writer[vi].write(im0)
+                # Web 回调：跳帧帧也推送
+                if self.frame_callback:
+                    _skip_current_ids = set()
+                    _skip_outputs = outputs if len(outputs) > 0 else None
+                    if _skip_outputs is not None:
+                        for output in _skip_outputs:
+                            _skip_current_ids.add(int(output[4]))
+                    skip_frame_data = self._build_frame_data(
+                        frame_idx, im0, frame_start, process,
+                        parking_detector, congestion_detector,
+                        wrong_way_detector, intrusion_detector,
+                        _skip_current_ids, _skip_outputs, names)
+                    self.frame_callback(im0, skip_frame_data)
                 frame_latencies.append((time_sync() - frame_start) * 1000)
                 _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
                 continue
@@ -616,6 +681,20 @@ class Tracker:
 
                         vid_writer[i] = cv2.VideoWriter(cur_save_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
                     vid_writer[i].write(im0)
+
+                # Web 回调：推送标注帧 + 事件数据
+                if self.frame_callback:
+                    _current_ids = set()
+                    _outputs = outputs if len(outputs) > 0 else None
+                    if _outputs is not None:
+                        for output in _outputs:
+                            _current_ids.add(int(output[4]))
+                    frame_data = self._build_frame_data(
+                        frame_idx, im0, frame_start, process,
+                        parking_detector, congestion_detector,
+                        wrong_way_detector, intrusion_detector,
+                        _current_ids, _outputs, names)
+                    self.frame_callback(im0, frame_data)
 
                 # 记录帧处理延迟和资源占用
                 frame_latencies.append((time_sync() - frame_start) * 1000)
