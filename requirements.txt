@@ -1,0 +1,54 @@
+# base ----------------------------------------
+pyparsing
+matplotlib
+numpy
+opencv-python
+Pillow
+PyYAML>=6.0.1
+requests
+scipy
+tqdm
+
+# 深度学习框架：不设版本，让 pip 自动选择支持 M 芯片 MPS 加速的最新版
+torch
+torchvision
+
+# YOLOv8 支持
+ultralytics
+
+# 性能监控
+psutil
+
+# plotting ------------------------------------
+pandas
+seaborn
+
+# deep_sort -----------------------------------
+easydict
+
+# torchreid & tools ---------------------------
+Cython
+h5py
+six
+tb-nightly
+future
+yacs
+gdown
+flake8
+yapf
+isort
+imageio
+
+# database ------------------------------------
+# 注意：在 Mac 上使用 psycopg2-binary 避开编译报错
+SQLAlchemy
+psycopg2-binary
+pg8000
+
+# API -----------------------------------------
+fastapi
+uvicorn
+
+# Web UI --------------------------------------
+flask
+flask-cors

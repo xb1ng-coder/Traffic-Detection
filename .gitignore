@@ -1,0 +1,23 @@
+# Folders
+venv/
+node_modules/
+data/
+models/
+inference/output/
+
+# Model weights
+*.pth
+*.pt
+*.t7
+*.onnx
+*.engine
+
+# Videos
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Build
+web/frontend/dist/
+web/frontend/node_modules/
