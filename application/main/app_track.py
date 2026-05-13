@@ -1,10 +1,5 @@
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 import sys
 import argparse
@@ -18,12 +13,15 @@ sys.path.insert(0, SCRIPT_DIR)
 import torch
 from infrastructure.handlers.track import Tracker
 from infrastructure.detectors.intrusion_detector import parse_roi_string
+from infrastructure.helper.resource_constraint_helper import ResourceConstraint, list_presets, DEVICE_PRESETS
 
 # python application/main/app_track.py --source videos/test.mp4 --show
+# python application/main/app_track.py --source videos/test.mp4 --device-preset jetson_nano
+# python application/main/app_track.py --source videos/test.mp4 --max-threads 2 --memory-limit 2048 --target-fps 5
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Vehicle Tracking with YOLOv5 + Deep Sort')
-    parser.add_argument('--source', type=str, required=True,
+    parser.add_argument('--source', type=str, default=None,
                         help='输入视频文件路径 (支持 mp4/avi 等格式)')
     parser.add_argument('--yolo-weights', type=str, default=None,
                         help='YOLOv5 模型权重路径 (默认: models/yolov5s.pt)')
@@ -60,7 +58,29 @@ if __name__ == '__main__':
                         help='底部 UNUSED 区域比例 (0~1, 默认: 0.9231)')
     parser.add_argument('--frame-skip', type=int, default=0,
                         help='降频跳帧数，0=每帧都处理(默认)，N=每隔N帧处理1帧 (如: 1=50%降频, 2=67%降频)')
+    # 资源约束参数
+    parser.add_argument('--device-preset', type=str, default=None,
+                        choices=list(DEVICE_PRESETS.keys()),
+                        help='边缘设备预设，模拟目标设备的CPU/内存约束 (如: jetson_nano, rpi4)')
+    parser.add_argument('--max-threads', type=int, default=None,
+                        help='最大CPU线程数 (覆盖预设值)，控制OMP/MKL/PyTorch并行数')
+    parser.add_argument('--memory-limit', type=int, default=None,
+                        help='内存上限MB (覆盖预设值)，0=不限制')
+    parser.add_argument('--cpu-affinity', type=str, default=None,
+                        help='CPU亲和性，逗号分隔的核心列表 (如: "0,1,2")，仅Linux有效')
+    parser.add_argument('--target-fps', type=float, default=None,
+                        help='目标帧率 (覆盖预设值)，通过注入帧间延迟模拟慢设备，0=不注入')
+    parser.add_argument('--list-presets', action='store_true',
+                        help='列出所有可用的设备预设并退出')
     args = parser.parse_args()
+
+    # 列出预设设备
+    if args.list_presets:
+        list_presets()
+        sys.exit(0)
+
+    if not args.source:
+        parser.error('请指定 --source 视频文件路径')
 
     source = os.path.abspath(args.source)
     if not os.path.isfile(source):
@@ -93,6 +113,24 @@ if __name__ == '__main__':
     print(f"YOLO模型: {yolo_weights} (类型: {args.model_type})")
     print(f"DeepSort模型: {deep_sort_weights}")
 
+    # 创建资源约束
+    cpu_affinity = None
+    if args.cpu_affinity:
+        cpu_affinity = [int(x.strip()) for x in args.cpu_affinity.split(',')]
+
+    resource_constraint = None
+    if args.device_preset or args.max_threads or args.memory_limit or args.cpu_affinity or args.target_fps:
+        resource_constraint = ResourceConstraint(
+            device_preset=args.device_preset,
+            max_threads=args.max_threads,
+            memory_limit_mb=args.memory_limit,
+            cpu_affinity=cpu_affinity,
+            target_fps=args.target_fps,
+        )
+        if not resource_constraint.is_active:
+            print("警告: 资源约束参数已提供但无有效约束项")
+            resource_constraint = None
+
     # 检测类别: 1=bicycle, 2=car, 3=motorcycle, 5=bus, 7=truck
     tracker = Tracker(
         source=source,
@@ -120,6 +158,7 @@ if __name__ == '__main__':
         lower_ratio=args.lower_ratio,
         model_type=args.model_type,
         frame_skip=args.frame_skip,
+        resource_constraint=resource_constraint,
     )
 
     with torch.no_grad():

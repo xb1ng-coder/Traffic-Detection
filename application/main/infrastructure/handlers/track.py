@@ -29,6 +29,7 @@ from infrastructure.deep_sort_pytorch.deep_sort import DeepSort
 
 from infrastructure.helper.zone_drawer_helper import ZoneDrawerHelper
 from infrastructure.helper.frame_sampler_helper import FrameSampler
+from infrastructure.helper.resource_constraint_helper import ResourceConstraint
 from infrastructure.detectors.parking_detector import ParkingDetector
 from infrastructure.detectors.congestion_detector import CongestionDetector
 from infrastructure.detectors.wrong_way_detector import WrongWayDetector
@@ -55,7 +56,8 @@ class Tracker:
                  speed_threshold=3.0, congestion_count=3, congestion_history=10,
                  wrong_way_direction=None, wrong_way_frames=5, wrong_way_displacement=2.0,
                  roi_points=None, model_type='auto', frame_skip=0,
-                 frame_callback=None):
+                 frame_callback=None,
+                 resource_constraint=None):
         self.source = source
         self.yolo_weights = yolo_weights
         self.deep_sort_config = deep_sort_config
@@ -82,6 +84,7 @@ class Tracker:
         self.model_type = model_type
         self.frame_skip = frame_skip
         self.frame_callback = frame_callback
+        self.resource_constraint = resource_constraint
 
     def _build_frame_data(self, frame_idx, im0, frame_start, process,
                           parking_detector, congestion_detector,
@@ -160,6 +163,10 @@ class Tracker:
         return 'yolov5'
 
     def detect(self):
+        # 应用资源约束（必须在加载模型之前）
+        if self.resource_constraint:
+            self.resource_constraint.apply()
+
         source = self.source
         yolo_weights = self.yolo_weights
         deep_sort_weights = self.deep_sort_weights
@@ -277,6 +284,15 @@ class Tracker:
         frames_with_detection = 0      # 有检测结果的帧数
         max_det_per_frame = 0          # 单帧最大检测数
 
+        # 帧延迟注入辅助函数
+        _rc = self.resource_constraint
+        def _record_frame_latency(start_time):
+            """记录帧延迟，并按需注入模拟延迟"""
+            elapsed = (time_sync() - start_time) * 1000
+            frame_latencies.append(elapsed)
+            if _rc and _rc._delay_per_frame > 0:
+                _rc.inject_delay(elapsed / 1000.0)
+
         for frame_idx, (path, img, im0s, vid_cap, s) in enumerate(dataset):
             frame_start = time_sync()
             t1 = time_sync()
@@ -305,7 +321,7 @@ class Tracker:
                         cv2.imshow(p_skip, im0_skip)
                         if cv2.waitKey(1) == ord('q'):
                             raise StopIteration
-                frame_latencies.append((time_sync() - frame_start) * 1000)
+                _record_frame_latency(frame_start)
                 _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
                 continue
 
@@ -494,7 +510,7 @@ class Tracker:
                         wrong_way_detector, intrusion_detector,
                         _skip_current_ids, _skip_outputs, names)
                     self.frame_callback(im0, skip_frame_data)
-                frame_latencies.append((time_sync() - frame_start) * 1000)
+                _record_frame_latency(frame_start)
                 _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
                 continue
             # ---- 降频跳帧结束 ----
@@ -697,7 +713,7 @@ class Tracker:
                     self.frame_callback(im0, frame_data)
 
                 # 记录帧处理延迟和资源占用
-                frame_latencies.append((time_sync() - frame_start) * 1000)
+                _record_frame_latency(frame_start)
                 _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
 
         # Print results
@@ -791,6 +807,14 @@ class Tracker:
             print(f"    跳帧率:          {sampler_summary['skip_rate']:.1f}%")
             print(f"    有效帧率比:      {sampler_summary['effective_fps_ratio']:.2f}")
         print(f"  总耗时:            {total_time:.1f} s")
+        if self.resource_constraint and self.resource_constraint.is_active:
+            rc_cfg = self.resource_constraint.get_config_dict()
+            print(f"  资源约束:")
+            print(f"    设备预设:        {rc_cfg['preset_name'] or rc_cfg['device_preset']}")
+            print(f"    最大线程:        {rc_cfg['max_threads']}")
+            print(f"    内存上限:        {rc_cfg['memory_limit_mb']}MB")
+            print(f"    目标FPS:         {rc_cfg['target_fps']}")
+            print(f"    延迟注入:        {rc_cfg['delay_per_frame_s']}s/帧")
         print("=" * 60 + "\n")
 
         if save_vid:

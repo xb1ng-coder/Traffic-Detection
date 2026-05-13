@@ -17,6 +17,7 @@ if _APP_MAIN_DIR not in sys.path:
 
 from infrastructure.handlers.track import Tracker
 from infrastructure.detectors.intrusion_detector import parse_roi_string
+from infrastructure.helper.resource_constraint_helper import ResourceConstraint
 
 
 class DetectionService:
@@ -188,6 +189,28 @@ class DetectionService:
             for q in dead_clients:
                 self._sse_clients.remove(q)
 
+    def _build_resource_constraint(self, kwargs):
+        """从请求参数构建 ResourceConstraint"""
+        device_preset = kwargs.get('device_preset')
+        max_threads = kwargs.get('max_threads')
+        memory_limit = kwargs.get('memory_limit_mb')
+        target_fps = kwargs.get('target_fps')
+        cpu_affinity = None
+        if kwargs.get('cpu_affinity'):
+            cpu_affinity = [int(x.strip()) for x in kwargs['cpu_affinity'].split(',')]
+
+        if not any([device_preset, max_threads, memory_limit, cpu_affinity, target_fps]):
+            return None
+
+        rc = ResourceConstraint(
+            device_preset=device_preset,
+            max_threads=max_threads,
+            memory_limit_mb=memory_limit,
+            cpu_affinity=cpu_affinity,
+            target_fps=target_fps,
+        )
+        return rc if rc.is_active else None
+
     def _run_detection(self, video_path, **kwargs):
         """后台线程中运行 Tracker"""
         try:
@@ -226,6 +249,7 @@ class DetectionService:
                 model_type=kwargs.get('model_type', 'auto'),
                 frame_skip=kwargs.get('frame_skip', 0),
                 frame_callback=self._frame_callback,
+                resource_constraint=self._build_resource_constraint(kwargs),
             )
 
             with torch.no_grad():

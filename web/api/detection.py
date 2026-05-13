@@ -24,7 +24,9 @@ def start_detection():
                 'parking_min_displacement', 'parking_consecutive_frames',
                 'speed_threshold', 'congestion_count', 'congestion_history',
                 'wrong_way_direction', 'wrong_way_frames', 'wrong_way_displacement',
-                'roi', 'upper_ratio', 'lower_ratio', 'model_type', 'frame_skip']:
+                'roi', 'upper_ratio', 'lower_ratio', 'model_type', 'frame_skip',
+                'device_preset', 'max_threads', 'memory_limit_mb', 'cpu_affinity',
+                'target_fps']:
         if key in data:
             kwargs[key] = data[key]
 
