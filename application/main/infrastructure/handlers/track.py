@@ -57,7 +57,8 @@ class Tracker:
                  wrong_way_direction=None, wrong_way_frames=5, wrong_way_displacement=2.0,
                  roi_points=None, model_type='auto', frame_skip=0,
                  frame_callback=None,
-                 resource_constraint=None):
+                 resource_constraint=None,
+                 stop_event=None):
         self.source = source
         self.yolo_weights = yolo_weights
         self.deep_sort_config = deep_sort_config
@@ -85,6 +86,7 @@ class Tracker:
         self.frame_skip = frame_skip
         self.frame_callback = frame_callback
         self.resource_constraint = resource_constraint
+        self.stop_event = stop_event
 
     def _build_frame_data(self, frame_idx, im0, frame_start, process,
                           parking_detector, congestion_detector,
@@ -294,6 +296,11 @@ class Tracker:
                 _rc.inject_delay(elapsed / 1000.0)
 
         for frame_idx, (path, img, im0s, vid_cap, s) in enumerate(dataset):
+            # 检查外部停止信号
+            if self.stop_event and self.stop_event.is_set():
+                LOGGER.info('检测被用户停止')
+                break
+
             frame_start = time_sync()
             t1 = time_sync()
             img_shape = None  # YOLOv5 预处理后的张量尺寸，供 scale_coords 使用

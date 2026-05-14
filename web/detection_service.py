@@ -115,10 +115,12 @@ class DetectionService:
 
     def stop_detection(self):
         """停止当前检测任务"""
-        if self.status != 'running':
-            return False, '没有正在运行的检测任务'
-        self._stop_event.set()
-        return True, '正在停止检测任务...'
+        with self._lock:
+            if self.status != 'running':
+                return False, '没有正在运行的检测任务'
+            self._stop_event.set()
+            self.status = 'stopping'
+            return True, '正在停止检测任务...'
 
     def get_latest_frame(self):
         """获取最新的 JPEG 帧（用于 MJPEG 流）"""
@@ -232,6 +234,7 @@ class DetectionService:
 
     def _run_detection(self, video_path, **kwargs):
         """后台线程中运行 Tracker"""
+        was_stopped = False
         try:
             project_dir = _PROJECT_DIR
             yolo_weights = kwargs.get('yolo_weights') or os.path.join(project_dir, 'models', 'yolov5s.pt')
@@ -269,10 +272,14 @@ class DetectionService:
                 frame_skip=kwargs.get('frame_skip', 0),
                 frame_callback=self._frame_callback,
                 resource_constraint=self._build_resource_constraint(kwargs),
+                stop_event=self._stop_event,
             )
 
             with torch.no_grad():
                 tracker.detect()
+
+            # 判断是否被用户主动停止
+            was_stopped = self._stop_event.is_set()
 
             # 记录输出视频路径
             if self.save_vid:
@@ -280,9 +287,10 @@ class DetectionService:
                 if os.path.isfile(output_video):
                     self.output_video_path = output_video
 
-            self.status = 'completed'
+            self.status = 'stopped' if was_stopped else 'completed'
         except StopIteration:
-            self.status = 'completed'
+            was_stopped = self._stop_event.is_set()
+            self.status = 'stopped' if was_stopped else 'completed'
         except Exception as e:
             self.status = 'error'
             self.error_msg = str(e)

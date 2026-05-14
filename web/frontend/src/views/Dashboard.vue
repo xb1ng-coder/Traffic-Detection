@@ -20,8 +20,8 @@
         <button class="btn btn-start" @click="startDetection" :disabled="!selectedVideo || isRunning">
           ▶ 开始检测
         </button>
-        <span v-if="!showConfig && !isRunning" class="param-reminder" @click="showConfig = true">请先设置参数</span>
-        <button class="btn btn-stop" @click="stopDetection" :disabled="!isRunning">
+        <span v-if="!showConfig && status === 'idle'" class="param-reminder" @click="showConfig = true">请先设置参数</span>
+        <button class="btn btn-stop" @click="stopDetection" :disabled="status !== 'running'">
           ■ 停止
         </button>
         <button class="btn btn-config" @click="showConfig = !showConfig" :class="{ active: showConfig }">
@@ -97,12 +97,12 @@ const showDownloadModal = ref(false)
 let eventSource = null
 let statsTimer = null
 
-const isRunning = computed(() => status.value === 'running')
+const isRunning = computed(() => status.value === 'running' || status.value === 'stopping')
 const statusText = computed(() => {
-  const map = { idle: '待命', running: '检测中', completed: '已完成', error: '错误' }
+  const map = { idle: '待命', running: '检测中', stopping: '正在停止...', completed: '已完成', stopped: '已停止', error: '错误' }
   return map[status.value] || status.value
 })
-const statusClass = computed(() => `status-${status.value}`)
+const statusClass = computed(() => `status-${status.value === 'stopping' ? 'running' : status.value}`)
 
 async function fetchVideos() {
   try {
@@ -148,10 +148,15 @@ async function startDetection() {
 }
 
 async function stopDetection() {
+  if (status.value !== 'running') return
+  // 乐观更新：立即切换为停止中状态，防止重复点击
+  status.value = 'stopping'
   try {
     await axios.post('/api/detection/stop')
   } catch (e) {
     console.error('停止失败', e)
+    // 失败时回退状态
+    fetchStatus()
   }
 }
 
@@ -188,8 +193,13 @@ function connectSSE() {
       if (data.type === 'detection_end') {
         status.value = data.status
         stopStatsPolling()
-        // 检测完成且勾选了保存视频，弹出下载提示
-        if (data.output_video_available) {
+        // 关闭 SSE 连接
+        if (eventSource) {
+          eventSource.close()
+          eventSource = null
+        }
+        // 检测完成（非手动停止）且勾选了保存视频，弹出下载提示
+        if (data.status === 'completed' && data.output_video_available) {
           showDownloadModal.value = true
         }
         return
@@ -201,7 +211,10 @@ function connectSSE() {
     }
   }
   eventSource.onerror = () => {
-    eventSource.close()
+    if (eventSource) {
+      eventSource.close()
+      eventSource = null
+    }
     fetchStatus()
   }
 }
@@ -274,7 +287,9 @@ onUnmounted(() => {
 }
 .status-idle { background: #37474f; color: #90a4ae; }
 .status-running { background: #1b5e20; color: #69f0ae; animation: pulse 1.5s infinite; }
+.status-stopping { background: #e65100; color: #ffcc80; animation: pulse 1s infinite; }
 .status-completed { background: #0d47a1; color: #64b5f6; }
+.status-stopped { background: #4e342e; color: #bcaaa4; }
 .status-error { background: #b71c1c; color: #ef9a9a; }
 
 @keyframes pulse {

@@ -277,7 +277,7 @@ def stop_detection():
     """停止检测任务"""
     success, message = detection_service.stop_detection()
     if success:
-        return jsonify({'message': message})
+        return jsonify({'message': message, 'status': detection_service.status})
     else:
         return jsonify({'error': message}), 400
 
