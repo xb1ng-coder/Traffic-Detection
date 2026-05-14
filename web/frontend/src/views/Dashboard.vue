@@ -51,6 +51,23 @@
         <ChartPanel :chart-data="chartData" />
       </div>
     </div>
+
+    <!-- 检测完成 - 下载视频弹窗 -->
+    <Teleport to="body">
+      <transition name="modal-fade">
+        <div v-if="showDownloadModal" class="modal-overlay" @click.self="showDownloadModal = false">
+          <div class="modal-box">
+            <div class="modal-icon">🎬</div>
+            <div class="modal-title">检测已完成</div>
+            <div class="modal-desc">检测视频已生成，是否保存到本地？</div>
+            <div class="modal-actions">
+              <button class="modal-btn modal-btn-cancel" @click="showDownloadModal = false">稍后再说</button>
+              <button class="modal-btn modal-btn-confirm" @click="downloadOutputVideo">保存视频</button>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </Teleport>
   </div>
 </template>
 
@@ -76,6 +93,7 @@ const chartData = ref({
 })
 const showConfig = ref(true)
 const detectionParams = ref({})
+const showDownloadModal = ref(false)
 let eventSource = null
 let statsTimer = null
 
@@ -170,6 +188,10 @@ function connectSSE() {
       if (data.type === 'detection_end') {
         status.value = data.status
         stopStatsPolling()
+        // 检测完成且勾选了保存视频，弹出下载提示
+        if (data.output_video_available) {
+          showDownloadModal.value = true
+        }
         return
       }
       frameData.value = data
@@ -194,6 +216,11 @@ function stopStatsPolling() {
     clearInterval(statsTimer)
     statsTimer = null
   }
+}
+
+function downloadOutputVideo() {
+  window.open('/api/detection/output-video', '_blank')
+  showDownloadModal.value = false
 }
 
 onMounted(() => {
@@ -395,5 +422,77 @@ onUnmounted(() => {
   overflow-y: auto;
   min-width: 320px;
   max-width: 420px;
+}
+
+/* 下载弹窗 */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+}
+.modal-box {
+  background: #1a2a3a;
+  border: 1px solid #2a3a4a;
+  border-radius: 12px;
+  padding: 28px 32px;
+  text-align: center;
+  min-width: 320px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+.modal-icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+}
+.modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #e0e6ed;
+  margin-bottom: 8px;
+}
+.modal-desc {
+  font-size: 13px;
+  color: #90a4ae;
+  margin-bottom: 20px;
+}
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+.modal-btn {
+  padding: 8px 24px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.modal-btn-cancel {
+  background: #2a3a4a;
+  color: #90a4ae;
+}
+.modal-btn-cancel:hover {
+  background: #3a4a5a;
+  color: #c8d6e5;
+}
+.modal-btn-confirm {
+  background: #1b5e20;
+  color: #69f0ae;
+}
+.modal-btn-confirm:hover {
+  background: #2e7d32;
+}
+.modal-fade-enter-active,
+.modal-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.modal-fade-enter-from,
+.modal-fade-leave-to {
+  opacity: 0;
 }
 </style>

@@ -49,6 +49,8 @@ class DetectionService:
         # 视频源信息
         self.video_path = ''
         self.video_name = ''
+        self.save_vid = False
+        self.output_video_path = ''
 
         # 最新帧缓存 (JPEG bytes)
         self._latest_frame = None
@@ -97,6 +99,8 @@ class DetectionService:
             self._reset_state()
             self.video_path = video_path
             self.video_name = os.path.basename(video_path)
+            self.save_vid = kwargs.pop('save_video', False)
+            self.output_video_path = ''
             self.status = 'running'
             self._stop_event.clear()
 
@@ -160,6 +164,7 @@ class DetectionService:
         self._track_history = []
         self._event_history = []
         self.error_msg = ''
+        self.output_video_path = ''
 
     def _frame_callback(self, frame, frame_data):
         """Tracker 每帧回调：缓存帧数据、推送 SSE"""
@@ -248,7 +253,7 @@ class DetectionService:
                 imgsz=640,
                 device='',
                 show_vid=False,
-                save_vid=True,
+                save_vid=self.save_vid,
                 parking_min_displacement=kwargs.get('parking_min_displacement', 5.0),
                 parking_consecutive_frames=kwargs.get('parking_consecutive_frames', 30),
                 speed_threshold=kwargs.get('speed_threshold', 3.0),
@@ -269,6 +274,12 @@ class DetectionService:
             with torch.no_grad():
                 tracker.detect()
 
+            # 记录输出视频路径
+            if self.save_vid:
+                output_video = os.path.join(output, os.path.basename(video_path))
+                if os.path.isfile(output_video):
+                    self.output_video_path = output_video
+
             self.status = 'completed'
         except StopIteration:
             self.status = 'completed'
@@ -279,10 +290,15 @@ class DetectionService:
             traceback.print_exc()
         finally:
             # 通知 SSE 客户端任务结束
+            end_info = {
+                'type': 'detection_end',
+                'status': self.status,
+                'output_video_available': bool(self.output_video_path),
+            }
             with self._sse_clients_lock:
                 for q in self._sse_clients:
                     try:
-                        q.put_nowait(json.dumps({'type': 'detection_end', 'status': self.status}))
+                        q.put_nowait(json.dumps(end_info))
                     except Exception:
                         pass
 

@@ -7,6 +7,15 @@
       </button>
     </div>
     <div class="param-hint">参数将在启动检测时生效，请先完成配置再开始检测</div>
+    <div class="save-video-option">
+      <label class="save-video-label">
+        <input type="checkbox" v-model="saveVideo" class="save-video-checkbox" />
+        <span class="save-video-text">保存检测视频</span>
+      </label>
+      <span class="param-tip" style="margin-left: 4px;"
+        @mouseenter="showTip($event, '勾选后，检测完成时将自动弹出下载提示，可保存带标注的检测视频')"
+        @mouseleave="hideTip">?</span>
+    </div>
     <div class="param-sections">
       <div v-for="(section, sectionKey) in paramDefs" :key="sectionKey" class="param-section">
         <div class="section-header" @click="toggleSection(sectionKey)">
@@ -100,6 +109,7 @@ const SECTION_ORDER = ['model', 'parking', 'congestion', 'wrong_way', 'intrusion
 
 const collapsedSections = reactive({})
 const form = reactive({})
+const saveVideo = ref(false)
 
 // Tooltip 状态
 const tipVisible = ref(false)
@@ -178,6 +188,7 @@ function resetAll() {
   for (const [key, val] of Object.entries(defaults)) {
     form[key] = val
   }
+  saveVideo.value = false
   emitParams()
 }
 
@@ -189,12 +200,17 @@ function emitParams() {
     if (key === 'device_preset' && val === '') continue
     params[key] = val
   }
+  params.save_video = saveVideo.value
   emit('paramsChange', params)
 }
 
 watch(form, () => {
   emitParams()
 }, { deep: true })
+
+watch(saveVideo, () => {
+  emitParams()
+})
 
 onMounted(() => {
   fetchParamDefs()
@@ -261,6 +277,35 @@ onMounted(() => {
   padding: 6px 10px;
   margin-bottom: 8px;
   line-height: 1.5;
+}
+
+.save-video-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: rgba(15, 25, 35, 0.5);
+  border: 1px solid #2a3a4a;
+  border-radius: 6px;
+}
+.save-video-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.save-video-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: #4fc3f7;
+  cursor: pointer;
+}
+.save-video-text {
+  font-size: 12px;
+  color: #c8d6e5;
+  font-weight: 500;
 }
 
 .param-sections {

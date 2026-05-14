@@ -1,5 +1,6 @@
 """检测控制 API"""
-from flask import Blueprint, request, jsonify
+import os
+from flask import Blueprint, request, jsonify, send_file
 from web.detection_service import detection_service
 
 detection_bp = Blueprint('detection', __name__)
@@ -261,6 +262,9 @@ def start_detection():
         if key in data:
             kwargs[key] = data[key]
 
+    # 保存检测视频选项
+    kwargs['save_video'] = bool(data.get('save_video', False))
+
     success, message = detection_service.start_detection(video_path, **kwargs)
     if success:
         return jsonify({'message': message, 'status': detection_service.status})
@@ -286,6 +290,7 @@ def get_status():
         'video_name': detection_service.video_name,
         'error_msg': detection_service.error_msg,
         'stats': detection_service.stats,
+        'output_video_available': bool(detection_service.output_video_path),
     })
 
 
@@ -297,3 +302,23 @@ def get_stats():
         'chart_data': detection_service.get_chart_data(),
         'events': detection_service.get_latest_events(),
     })
+
+
+@detection_bp.route('/api/detection/output-video', methods=['GET'])
+def download_output_video():
+    """下载检测后的输出视频"""
+    video_path = detection_service.output_video_path
+    if not video_path or not os.path.isfile(video_path):
+        return jsonify({'error': '检测输出视频不存在'}), 404
+
+    filename = os.path.basename(video_path)
+    # 生成下载文件名：原文件名前加 detected_ 前缀
+    name, ext = os.path.splitext(filename)
+    download_name = f'detected_{name}{ext}'
+
+    return send_file(
+        video_path,
+        mimetype='video/mp4',
+        as_attachment=True,
+        download_name=download_name,
+    )
