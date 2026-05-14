@@ -9,6 +9,20 @@ import json
 import cv2
 import numpy as np
 
+
+class NumpyEncoder(json.JSONEncoder):
+    """处理 numpy 类型的 JSON 编码器"""
+    def default(self, obj):
+        if isinstance(obj, (np.bool_,)):
+            return bool(obj)
+        if isinstance(obj, (np.integer,)):
+            return int(obj)
+        if isinstance(obj, (np.floating,)):
+            return float(obj)
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super().default(obj)
+
 # 确保项目路径可导入
 _PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 _APP_MAIN_DIR = os.path.join(_PROJECT_DIR, 'application', 'main')
@@ -160,12 +174,12 @@ class DetectionService:
             self._latest_events = frame_data
 
         # 更新统计
-        self.stats['total_frames'] = frame_data['frame_idx'] + 1
+        self.stats['total_frames'] = int(frame_data['frame_idx']) + 1
         self.stats['fps'] = round(1000 / frame_data['latency_ms'], 1) if frame_data['latency_ms'] > 0 else 0
-        self.stats['avg_latency_ms'] = frame_data['latency_ms']
-        self.stats['cpu_percent'] = frame_data['cpu_percent']
-        self.stats['mem_mb'] = frame_data['mem_mb']
-        self.stats['track_count'] = frame_data['track_count']
+        self.stats['avg_latency_ms'] = float(frame_data['latency_ms'])
+        self.stats['cpu_percent'] = float(frame_data['cpu_percent'])
+        self.stats['mem_mb'] = float(frame_data['mem_mb'])
+        self.stats['track_count'] = int(frame_data['track_count'])
 
         # 历史数据（最近200帧）
         self._fps_history.append(self.stats['fps'])
@@ -178,7 +192,7 @@ class DetectionService:
                 h.pop(0)
 
         # 推送 SSE
-        sse_data = json.dumps(frame_data, ensure_ascii=False)
+        sse_data = json.dumps(frame_data, ensure_ascii=False, cls=NumpyEncoder)
         dead_clients = []
         with self._sse_clients_lock:
             for q in self._sse_clients:

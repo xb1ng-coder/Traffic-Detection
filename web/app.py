@@ -10,18 +10,35 @@ APP_MAIN_DIR = os.path.join(PROJECT_DIR, 'application', 'main')
 if APP_MAIN_DIR not in sys.path:
     sys.path.insert(0, APP_MAIN_DIR)
 
+import numpy as np
 from flask import Flask, send_from_directory
 from flask_cors import CORS
+from flask.json.provider import DefaultJSONProvider
 
 from web.api.upload import upload_bp
 from web.api.detection import detection_bp
 from web.api.stream import stream_bp
 
 
+class NumpyJSONProvider(DefaultJSONProvider):
+    """支持 numpy 类型的 Flask JSON 编码器"""
+    def default(self, obj):
+        if isinstance(obj, (np.bool_,)):
+            return bool(obj)
+        if isinstance(obj, (np.integer,)):
+            return int(obj)
+        if isinstance(obj, (np.floating,)):
+            return float(obj)
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super().default(obj)
+
+
 def create_app():
     app = Flask(__name__,
                 static_folder=os.path.join(os.path.dirname(__file__), 'frontend', 'dist'),
                 static_url_path='')
+    app.json = NumpyJSONProvider(app)
 
     # 跨域支持（开发时前端运行在 Vite dev server）
     CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -47,6 +64,6 @@ if __name__ == '__main__':
     app = create_app()
     print("\n" + "=" * 50)
     print("  交通事件检测 Web 可视化系统")
-    print("  访问地址: http://localhost:5000")
+    print("  访问地址: http://localhost:8000")
     print("=" * 50 + "\n")
-    app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
+    app.run(host='0.0.0.0', port=8000, debug=False, threaded=True)
