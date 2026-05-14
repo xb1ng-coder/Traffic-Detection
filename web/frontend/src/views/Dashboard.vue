@@ -20,18 +20,29 @@
         <button class="btn btn-start" @click="startDetection" :disabled="!selectedVideo || isRunning">
           ▶ 开始检测
         </button>
+        <span v-if="!showConfig && !isRunning" class="param-reminder" @click="showConfig = true">请先设置参数</span>
         <button class="btn btn-stop" @click="stopDetection" :disabled="!isRunning">
           ■ 停止
+        </button>
+        <button class="btn btn-config" @click="showConfig = !showConfig" :class="{ active: showConfig }">
+          ⚙ 参数
         </button>
       </div>
     </header>
 
     <!-- 主体内容 -->
     <div class="main-content">
-      <!-- 左侧：视频 + 控制 -->
+      <!-- 左侧：视频 -->
       <div class="left-panel">
         <VideoPlayer :is-running="isRunning" />
       </div>
+
+      <!-- 中间：参数配置（可收起） -->
+      <transition name="slide">
+        <div v-if="showConfig" class="config-panel-wrapper">
+          <ConfigPanel @params-change="onParamsChange" />
+        </div>
+      </transition>
 
       <!-- 右侧：事件 + 性能 + 图表 -->
       <div class="right-panel">
@@ -50,6 +61,7 @@ import VideoPlayer from '../components/VideoPlayer.vue'
 import StatsPanel from '../components/StatsPanel.vue'
 import EventPanel from '../components/EventPanel.vue'
 import ChartPanel from '../components/ChartPanel.vue'
+import ConfigPanel from '../components/ConfigPanel.vue'
 
 const videos = ref([])
 const selectedVideo = ref('')
@@ -62,6 +74,8 @@ const chartData = ref({
   track_history: [],
   event_history: [],
 })
+const showConfig = ref(true)
+const detectionParams = ref({})
 let eventSource = null
 let statsTimer = null
 
@@ -96,10 +110,18 @@ async function handleUpload(e) {
   }
 }
 
+function onParamsChange(params) {
+  detectionParams.value = params
+}
+
 async function startDetection() {
   if (!selectedVideo.value) return
   try {
-    await axios.post('/api/detection/start', { video_path: selectedVideo.value })
+    const payload = {
+      video_path: selectedVideo.value,
+      ...detectionParams.value,
+    }
+    await axios.post('/api/detection/start', payload)
     connectSSE()
     startStatsPolling()
   } catch (e) {
@@ -294,6 +316,36 @@ onUnmounted(() => {
 .btn-stop:hover:not(:disabled) {
   background: #c62828;
 }
+.btn-config {
+  background: #1a2a3a;
+  color: #81d4fa;
+  border: 1px solid #3a4a5a;
+}
+.btn-config:hover {
+  background: #2a3a4a;
+  border-color: #4fc3f7;
+}
+.btn-config.active {
+  background: #2a3a4a;
+  border-color: #4fc3f7;
+}
+
+.param-reminder {
+  font-size: 11px;
+  color: #ffa726;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: reminder-blink 2s ease-in-out infinite;
+  transition: color 0.2s;
+}
+.param-reminder:hover {
+  color: #ffb74d;
+  text-decoration: underline;
+}
+@keyframes reminder-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
 
 .main-content {
   display: flex;
@@ -308,6 +360,30 @@ onUnmounted(() => {
   flex-direction: column;
   min-width: 0;
   border-right: 1px solid #2a3a4a;
+}
+
+.config-panel-wrapper {
+  flex: 0 0 280px;
+  min-width: 280px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #2a3a4a;
+  overflow: hidden;
+}
+
+.slide-enter-active,
+.slide-leave-active {
+  transition: all 0.3s ease;
+}
+.slide-enter-from,
+.slide-leave-to {
+  flex: 0 0 0;
+  min-width: 0;
+  max-width: 0;
+  opacity: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .right-panel {
