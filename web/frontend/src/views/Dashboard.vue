@@ -24,6 +24,9 @@
         <button class="btn btn-stop" @click="stopDetection" :disabled="status !== 'running'">
           ■ 停止
         </button>
+        <button v-if="reportAvailable" class="btn btn-report" @click="showReport">
+          📋 查看报告
+        </button>
         <button class="btn btn-config" @click="showConfig = !showConfig" :class="{ active: showConfig }">
           ⚙ 参数
         </button>
@@ -68,6 +71,124 @@
         </div>
       </transition>
     </Teleport>
+
+    <!-- 检测报告弹窗 -->
+    <Teleport to="body">
+      <transition name="modal-fade">
+        <div v-if="showReportModal" class="modal-overlay" @click.self="showReportModal = false">
+          <div class="modal-box report-modal-box">
+            <div class="report-modal-header">
+              <div class="modal-title">📋 检测报告</div>
+              <button class="report-close-btn" @click="showReportModal = false">✕</button>
+            </div>
+            <div class="report-content">
+              <div v-if="reportData" class="report-sections">
+                <!-- 模型信息 -->
+                <div class="report-section">
+                  <div class="report-section-title">模型信息</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">模型类型</span><span class="report-value">{{ reportData.model_type }}</span></div>
+                    <div class="report-item"><span class="report-label">{{ reportData.model_type }} 大小</span><span class="report-value">{{ reportData.model_size.yolo_mb }} MB</span></div>
+                    <div class="report-item"><span class="report-label">DeepSORT 大小</span><span class="report-value">{{ reportData.model_size.deepsort_mb }} MB</span></div>
+                    <div class="report-item"><span class="report-label">模型总计</span><span class="report-value">{{ reportData.model_size.total_mb }} MB</span></div>
+                  </div>
+                </div>
+                <!-- 速度与延迟 -->
+                <div class="report-section">
+                  <div class="report-section-title">速度与延迟</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">FPS</span><span class="report-value">{{ reportData.speed.fps }}</span></div>
+                    <div class="report-item"><span class="report-label">平均推理时间</span><span class="report-value">{{ reportData.speed.avg_inference_ms }} ms</span></div>
+                    <div class="report-item"><span class="report-label">平均延迟</span><span class="report-value">{{ reportData.latency.avg_ms }} ms</span></div>
+                    <div class="report-item"><span class="report-label">最小延迟</span><span class="report-value">{{ reportData.latency.min_ms }} ms</span></div>
+                    <div class="report-item"><span class="report-label">最大延迟</span><span class="report-value">{{ reportData.latency.max_ms }} ms</span></div>
+                  </div>
+                </div>
+                <!-- 资源占用 -->
+                <div class="report-section">
+                  <div class="report-section-title">资源占用</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">CPU 平均</span><span class="report-value">{{ reportData.resource.cpu_avg_pct }}%</span></div>
+                    <div class="report-item"><span class="report-label">内存 平均</span><span class="report-value">{{ reportData.resource.mem_avg_mb }} MB</span></div>
+                    <div class="report-item"><span class="report-label">内存 峰值</span><span class="report-value">{{ reportData.resource.mem_peak_mb }} MB</span></div>
+                  </div>
+                </div>
+                <!-- 检测统计 -->
+                <div class="report-section">
+                  <div class="report-section-title">检测统计</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">总帧数</span><span class="report-value">{{ reportData.detection.total_frames }}</span></div>
+                    <div class="report-item"><span class="report-label">检出帧数</span><span class="report-value">{{ reportData.detection.frames_with_detection }} ({{ reportData.detection.detection_rate_pct }}%)</span></div>
+                    <div class="report-item"><span class="report-label">总检测框数</span><span class="report-value">{{ reportData.detection.total_detections }}</span></div>
+                    <div class="report-item"><span class="report-label">平均每帧检测</span><span class="report-value">{{ reportData.detection.avg_det_per_frame }}</span></div>
+                    <div class="report-item"><span class="report-label">单帧最大检测</span><span class="report-value">{{ reportData.detection.max_det_per_frame }}</span></div>
+                    <div class="report-item"><span class="report-label">跟踪目标总数</span><span class="report-value">{{ reportData.detection.total_track_ids }}</span></div>
+                    <div class="report-item"><span class="report-label">检测类别数</span><span class="report-value">{{ reportData.detection.num_classes }}</span></div>
+                    <div v-if="reportData.detection.class_detail" class="report-item report-item-wide"><span class="report-label">检测类别</span><span class="report-value">{{ reportData.detection.class_detail }}</span></div>
+                  </div>
+                </div>
+                <!-- 置信度 -->
+                <div class="report-section">
+                  <div class="report-section-title">检测置信度</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">平均</span><span class="report-value">{{ reportData.confidence.avg }}</span></div>
+                    <div class="report-item"><span class="report-label">最小</span><span class="report-value">{{ reportData.confidence.min }}</span></div>
+                    <div class="report-item"><span class="report-label">最大</span><span class="report-value">{{ reportData.confidence.max }}</span></div>
+                  </div>
+                </div>
+                <!-- 交通事件 -->
+                <div class="report-section">
+                  <div class="report-section-title">交通事件统计</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">停车事件</span><span class="report-value">{{ reportData.events.parking }}</span></div>
+                    <div class="report-item"><span class="report-label">低速事件</span><span class="report-value">{{ reportData.events.slow }}</span></div>
+                    <div class="report-item"><span class="report-label">逆行事件</span><span class="report-value">{{ reportData.events.wrong_way }}</span></div>
+                    <div class="report-item"><span class="report-label">入侵事件</span><span class="report-value">{{ reportData.events.intrusion }}</span></div>
+                    <div class="report-item"><span class="report-label">拥堵帧数</span><span class="report-value">{{ reportData.events.congestion_frames }}</span></div>
+                    <div class="report-item report-item-highlight"><span class="report-label">事件总计</span><span class="report-value">{{ reportData.events.total }}</span></div>
+                  </div>
+                </div>
+                <!-- 降频采样（可选） -->
+                <div v-if="reportData.frame_sampling" class="report-section">
+                  <div class="report-section-title">降频采样</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">跳帧间隔</span><span class="report-value">{{ reportData.frame_sampling.skip_frames }}</span></div>
+                    <div class="report-item"><span class="report-label">总帧数</span><span class="report-value">{{ reportData.frame_sampling.total_frames }}</span></div>
+                    <div class="report-item"><span class="report-label">实际处理帧数</span><span class="report-value">{{ reportData.frame_sampling.processed_frames }}</span></div>
+                    <div class="report-item"><span class="report-label">跳过帧数</span><span class="report-value">{{ reportData.frame_sampling.skipped_frames }}</span></div>
+                    <div class="report-item"><span class="report-label">跳帧率</span><span class="report-value">{{ reportData.frame_sampling.skip_rate_pct }}%</span></div>
+                    <div class="report-item"><span class="report-label">有效帧率比</span><span class="report-value">{{ reportData.frame_sampling.effective_fps_ratio }}</span></div>
+                  </div>
+                </div>
+                <!-- 资源约束（可选） -->
+                <div v-if="reportData.resource_constraint" class="report-section">
+                  <div class="report-section-title">资源约束</div>
+                  <div class="report-grid">
+                    <div class="report-item"><span class="report-label">设备预设</span><span class="report-value">{{ reportData.resource_constraint.preset }}</span></div>
+                    <div class="report-item"><span class="report-label">最大线程</span><span class="report-value">{{ reportData.resource_constraint.max_threads }}</span></div>
+                    <div class="report-item"><span class="report-label">内存上限</span><span class="report-value">{{ reportData.resource_constraint.memory_limit_mb }}MB</span></div>
+                    <div class="report-item"><span class="report-label">目标FPS</span><span class="report-value">{{ reportData.resource_constraint.target_fps }}</span></div>
+                    <div class="report-item"><span class="report-label">延迟注入</span><span class="report-value">{{ reportData.resource_constraint.delay_per_frame_s }}s/帧</span></div>
+                  </div>
+                </div>
+                <!-- 总耗时 -->
+                <div class="report-section">
+                  <div class="report-section-title">总耗时</div>
+                  <div class="report-grid">
+                    <div class="report-item report-item-highlight"><span class="report-label">总耗时</span><span class="report-value">{{ reportData.total_time_s }} s</span></div>
+                  </div>
+                </div>
+              </div>
+              <div v-else class="report-loading">加载中...</div>
+            </div>
+            <div class="report-modal-footer">
+              <button class="modal-btn modal-btn-cancel" @click="showReportModal = false">关闭</button>
+              <button class="modal-btn modal-btn-copy" @click="copyReportText">复制文本</button>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </Teleport>
   </div>
 </template>
 
@@ -94,6 +215,10 @@ const chartData = ref({
 const showConfig = ref(true)
 const detectionParams = ref({})
 const showDownloadModal = ref(false)
+const showReportModal = ref(false)
+const reportAvailable = ref(false)
+const reportData = ref(null)
+const reportText = ref('')
 let eventSource = null
 let statsTimer = null
 
@@ -165,6 +290,7 @@ async function fetchStatus() {
     const res = await axios.get('/api/detection/status')
     status.value = res.data.status
     stats.value = res.data.stats
+    reportAvailable.value = res.data.report_available || false
     if (res.data.error_msg) {
       console.error('检测错误:', res.data.error_msg)
     }
@@ -197,6 +323,10 @@ function connectSSE() {
         if (eventSource) {
           eventSource.close()
           eventSource = null
+        }
+        // 同步报告可用状态
+        if (data.report_available) {
+          reportAvailable.value = true
         }
         // 检测完成（非手动停止）且勾选了保存视频，弹出下载提示
         if (data.status === 'completed' && data.output_video_available) {
@@ -234,6 +364,41 @@ function stopStatsPolling() {
 function downloadOutputVideo() {
   window.open('/api/detection/output-video', '_blank')
   showDownloadModal.value = false
+}
+
+async function showReport() {
+  try {
+    const res = await axios.get('/api/detection/report')
+    reportData.value = res.data.report
+    reportText.value = res.data.report_text
+    showReportModal.value = true
+  } catch (e) {
+    alert('获取报告失败: ' + (e.response?.data?.error || e.message))
+  }
+}
+
+async function copyReportText() {
+  // 如果还没加载过报告，先获取
+  if (!reportText.value) {
+    try {
+      const res = await axios.get('/api/detection/report')
+      reportText.value = res.data.report_text
+    } catch (e) {
+      alert('获取报告失败: ' + (e.response?.data?.error || e.message))
+      return
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(reportText.value)
+  } catch {
+    // fallback
+    const textarea = document.createElement('textarea')
+    textarea.value = reportText.value
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
 }
 
 onMounted(() => {
@@ -370,6 +535,13 @@ onUnmounted(() => {
 .btn-config.active {
   background: #2a3a4a;
   border-color: #4fc3f7;
+}
+.btn-report {
+  background: #0d47a1;
+  color: #64b5f6;
+}
+.btn-report:hover {
+  background: #1565c0;
 }
 
 .param-reminder {
@@ -509,5 +681,111 @@ onUnmounted(() => {
 .modal-fade-enter-from,
 .modal-fade-leave-to {
   opacity: 0;
+}
+
+/* 报告弹窗 */
+.report-modal-box {
+  min-width: 480px;
+  max-width: 640px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+}
+.report-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  border-bottom: 1px solid #2a3a4a;
+}
+.report-modal-header .modal-title {
+  margin-bottom: 0;
+  font-size: 16px;
+}
+.report-close-btn {
+  background: none;
+  border: none;
+  color: #90a4ae;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+.report-close-btn:hover {
+  color: #e0e6ed;
+  background: #2a3a4a;
+}
+.report-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 24px;
+}
+.report-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.report-section {
+  background: #0f1923;
+  border: 1px solid #1a2a3a;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.report-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4fc3f7;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #1a2a3a;
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
+}
+.report-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 0;
+}
+.report-item-wide {
+  grid-column: 1 / -1;
+}
+.report-item-highlight .report-value {
+  color: #69f0ae;
+  font-weight: 700;
+}
+.report-label {
+  font-size: 12px;
+  color: #90a4ae;
+}
+.report-value {
+  font-size: 12px;
+  color: #e0e6ed;
+  font-weight: 500;
+}
+.report-loading {
+  text-align: center;
+  color: #90a4ae;
+  padding: 40px 0;
+}
+.report-modal-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  padding: 12px 24px;
+  border-top: 1px solid #2a3a4a;
+}
+.modal-btn-copy {
+  background: #0d47a1;
+  color: #64b5f6;
+}
+.modal-btn-copy:hover {
+  background: #1565c0;
 }
 </style>

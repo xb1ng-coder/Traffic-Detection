@@ -291,6 +291,7 @@ def get_status():
         'error_msg': detection_service.error_msg,
         'stats': detection_service.stats,
         'output_video_available': bool(detection_service.output_video_path),
+        'report_available': bool(detection_service.report),
     })
 
 
@@ -322,3 +323,14 @@ def download_output_video():
         as_attachment=True,
         download_name=download_name,
     )
+
+
+@detection_bp.route('/api/detection/report', methods=['GET'])
+def get_report():
+    """获取检测报告"""
+    if not detection_service.report:
+        return jsonify({'error': '检测报告不存在'}), 404
+    return jsonify({
+        'report': detection_service.report,
+        'report_text': detection_service.get_report_text(),
+    })

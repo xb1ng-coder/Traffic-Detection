@@ -763,6 +763,79 @@ class Tracker:
         for cid in sorted(detected_classes):
             class_name_map[cid] = _names_dict.get(cid, f'class_{cid}')
 
+        # 构建结构化报告数据
+        class_detail = ", ".join(f"{name}(id={cid})" for cid, name in class_name_map.items()) if class_name_map else ""
+
+        report = {
+            'model_type': model_label,
+            'model_size': {
+                'yolo_mb': round(float(yolo_size_mb), 1),
+                'deepsort_mb': round(float(deepsort_size_mb), 1),
+                'total_mb': round(float(yolo_size_mb + deepsort_size_mb), 1),
+            },
+            'speed': {
+                'fps': round(float(fps), 1),
+                'avg_inference_ms': round(float(avg_inference), 1),
+            },
+            'latency': {
+                'avg_ms': round(float(avg_latency), 1),
+                'min_ms': round(float(min_latency), 1),
+                'max_ms': round(float(max_latency), 1),
+            },
+            'resource': {
+                'cpu_avg_pct': round(float(cpu_avg), 1),
+                'mem_avg_mb': round(float(mem_avg_mb), 0),
+                'mem_peak_mb': round(float(mem_peak_mb), 0),
+            },
+            'detection': {
+                'total_frames': int(seen),
+                'frames_with_detection': int(frames_with_detection),
+                'detection_rate_pct': round(float(detection_rate), 1),
+                'total_detections': int(total_detections),
+                'avg_det_per_frame': round(float(avg_det_per_frame), 1),
+                'max_det_per_frame': int(max_det_per_frame),
+                'total_track_ids': int(len(all_track_ids)),
+                'num_classes': int(len(detected_classes)),
+                'class_detail': class_detail,
+            },
+            'confidence': {
+                'avg': round(float(avg_conf), 3),
+                'min': round(float(min_conf), 3),
+                'max': round(float(max_conf), 3),
+            },
+            'events': {
+                'parking': int(total_parked),
+                'slow': int(total_slow),
+                'wrong_way': int(total_wrong_way),
+                'intrusion': int(total_intrusion),
+                'congestion_frames': int(congestion_frames),
+                'total': int(total_events),
+            },
+            'total_time_s': round(float(total_time), 1),
+        }
+
+        if frame_sampler.enabled:
+            sampler_summary = frame_sampler.get_summary()
+            report['frame_sampling'] = {
+                'skip_frames': int(frame_sampler.skip_frames),
+                'total_frames': int(sampler_summary['total_frames']),
+                'processed_frames': int(sampler_summary['processed_frames']),
+                'skipped_frames': int(sampler_summary['skipped_frames']),
+                'skip_rate_pct': round(float(sampler_summary['skip_rate']), 1),
+                'effective_fps_ratio': round(float(sampler_summary['effective_fps_ratio']), 2),
+            }
+
+        if self.resource_constraint and self.resource_constraint.is_active:
+            rc_cfg = self.resource_constraint.get_config_dict()
+            report['resource_constraint'] = {
+                'preset': rc_cfg['preset_name'] or rc_cfg['device_preset'],
+                'max_threads': rc_cfg['max_threads'],
+                'memory_limit_mb': rc_cfg['memory_limit_mb'],
+                'target_fps': rc_cfg['target_fps'],
+                'delay_per_frame_s': rc_cfg['delay_per_frame_s'],
+            }
+
+        # 控台打印（保留原有格式）
         print("\n" + "=" * 60)
         print("             性能报告 (Performance Report)")
         print("=" * 60)
@@ -791,7 +864,6 @@ class Tracker:
         print(f"    跟踪目标总数:    {len(all_track_ids)}")
         print(f"    检测类别数:      {len(detected_classes)}")
         if class_name_map:
-            class_detail = ", ".join(f"{name}(id={cid})" for cid, name in class_name_map.items())
             print(f"    检测类别:        {class_detail}")
         print(f"  检测置信度:")
         print(f"    平均:            {avg_conf:.3f}")
@@ -805,7 +877,6 @@ class Tracker:
         print(f"    拥堵帧数:        {congestion_frames}")
         print(f"    事件总计:        {total_events}")
         if frame_sampler.enabled:
-            sampler_summary = frame_sampler.get_summary()
             print(f"  降频采样:")
             print(f"    跳帧间隔:        {frame_sampler.skip_frames} (每 {frame_sampler.skip_frames + 1} 帧处理 1 帧)")
             print(f"    总帧数:          {sampler_summary['total_frames']}")
@@ -815,7 +886,6 @@ class Tracker:
             print(f"    有效帧率比:      {sampler_summary['effective_fps_ratio']:.2f}")
         print(f"  总耗时:            {total_time:.1f} s")
         if self.resource_constraint and self.resource_constraint.is_active:
-            rc_cfg = self.resource_constraint.get_config_dict()
             print(f"  资源约束:")
             print(f"    设备预设:        {rc_cfg['preset_name'] or rc_cfg['device_preset']}")
             print(f"    最大线程:        {rc_cfg['max_threads']}")
@@ -828,3 +898,5 @@ class Tracker:
             print(f'Results saved to {os.getcwd()}{os.sep}{out}')
             if platform.system() == 'Darwin':
                 os.system('open ' + out)
+
+        return report

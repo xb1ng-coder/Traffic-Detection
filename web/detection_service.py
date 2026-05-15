@@ -86,6 +86,9 @@ class DetectionService:
         self._track_history = []
         self._event_history = []  # 每帧事件数
 
+        # 检测报告
+        self.report = None
+
     @property
     def is_running(self):
         return self.status == 'running'
@@ -167,6 +170,7 @@ class DetectionService:
         self._event_history = []
         self.error_msg = ''
         self.output_video_path = ''
+        self.report = None
 
     def _frame_callback(self, frame, frame_data):
         """Tracker 每帧回调：缓存帧数据、推送 SSE"""
@@ -276,10 +280,14 @@ class DetectionService:
             )
 
             with torch.no_grad():
-                tracker.detect()
+                report = tracker.detect()
 
             # 判断是否被用户主动停止
             was_stopped = self._stop_event.is_set()
+
+            # 存储检测报告（仅正常完成时）
+            if not was_stopped and report:
+                self.report = report
 
             # 记录输出视频路径
             if self.save_vid:
@@ -302,6 +310,7 @@ class DetectionService:
                 'type': 'detection_end',
                 'status': self.status,
                 'output_video_available': bool(self.output_video_path),
+                'report_available': bool(self.report),
             }
             with self._sse_clients_lock:
                 for q in self._sse_clients:
@@ -318,6 +327,73 @@ class DetectionService:
             'track_history': self._track_history[-100:],
             'event_history': self._event_history[-100:],
         }
+
+    def get_report_text(self):
+        """将检测报告格式化为纯文本"""
+        if not self.report:
+            return ''
+        r = self.report
+        lines = []
+        lines.append('=' * 50)
+        lines.append('         交通事件检测报告')
+        lines.append('=' * 50)
+        lines.append(f'  模型类型:         {r["model_type"]}')
+        lines.append(f'  模型大小:')
+        lines.append(f'    {r["model_type"]}:       {r["model_size"]["yolo_mb"]} MB')
+        lines.append(f'    DeepSORT:        {r["model_size"]["deepsort_mb"]} MB')
+        lines.append(f'    总计:            {r["model_size"]["total_mb"]} MB')
+        lines.append(f'  速度:')
+        lines.append(f'    FPS:             {r["speed"]["fps"]}')
+        lines.append(f'    平均推理时间:    {r["speed"]["avg_inference_ms"]} ms')
+        lines.append(f'  帧处理延迟:')
+        lines.append(f'    平均:            {r["latency"]["avg_ms"]} ms')
+        lines.append(f'    最小:            {r["latency"]["min_ms"]} ms')
+        lines.append(f'    最大:            {r["latency"]["max_ms"]} ms')
+        lines.append(f'  资源占用:')
+        lines.append(f'    CPU 平均:        {r["resource"]["cpu_avg_pct"]} %')
+        lines.append(f'    内存 平均:       {r["resource"]["mem_avg_mb"]:.0f} MB')
+        lines.append(f'    内存 峰值:       {r["resource"]["mem_peak_mb"]:.0f} MB')
+        lines.append(f'  检测统计:')
+        lines.append(f'    总帧数:          {r["detection"]["total_frames"]}')
+        lines.append(f'    检出帧数:        {r["detection"]["frames_with_detection"]} ({r["detection"]["detection_rate_pct"]}%)')
+        lines.append(f'    总检测框数:      {r["detection"]["total_detections"]}')
+        lines.append(f'    平均每帧检测:    {r["detection"]["avg_det_per_frame"]}')
+        lines.append(f'    单帧最大检测:    {r["detection"]["max_det_per_frame"]}')
+        lines.append(f'    跟踪目标总数:    {r["detection"]["total_track_ids"]}')
+        lines.append(f'    检测类别数:      {r["detection"]["num_classes"]}')
+        if r["detection"]["class_detail"]:
+            lines.append(f'    检测类别:        {r["detection"]["class_detail"]}')
+        lines.append(f'  检测置信度:')
+        lines.append(f'    平均:            {r["confidence"]["avg"]}')
+        lines.append(f'    最小:            {r["confidence"]["min"]}')
+        lines.append(f'    最大:            {r["confidence"]["max"]}')
+        lines.append(f'  交通事件统计:')
+        lines.append(f'    停车事件:        {r["events"]["parking"]}')
+        lines.append(f'    低速事件:        {r["events"]["slow"]}')
+        lines.append(f'    逆行事件:        {r["events"]["wrong_way"]}')
+        lines.append(f'    入侵事件:        {r["events"]["intrusion"]}')
+        lines.append(f'    拥堵帧数:        {r["events"]["congestion_frames"]}')
+        lines.append(f'    事件总计:        {r["events"]["total"]}')
+        if 'frame_sampling' in r:
+            fs = r['frame_sampling']
+            lines.append(f'  降频采样:')
+            lines.append(f'    跳帧间隔:        {fs["skip_frames"]}')
+            lines.append(f'    总帧数:          {fs["total_frames"]}')
+            lines.append(f'    实际处理帧数:    {fs["processed_frames"]}')
+            lines.append(f'    跳过帧数:        {fs["skipped_frames"]}')
+            lines.append(f'    跳帧率:          {fs["skip_rate_pct"]}%')
+            lines.append(f'    有效帧率比:      {fs["effective_fps_ratio"]}')
+        lines.append(f'  总耗时:            {r["total_time_s"]} s')
+        if 'resource_constraint' in r:
+            rc = r['resource_constraint']
+            lines.append(f'  资源约束:')
+            lines.append(f'    设备预设:        {rc["preset"]}')
+            lines.append(f'    最大线程:        {rc["max_threads"]}')
+            lines.append(f'    内存上限:        {rc["memory_limit_mb"]}MB')
+            lines.append(f'    目标FPS:         {rc["target_fps"]}')
+            lines.append(f'    延迟注入:        {rc["delay_per_frame_s"]}s/帧')
+        lines.append('=' * 50)
+        return '\n'.join(lines)
 
 
 # 全局单例
