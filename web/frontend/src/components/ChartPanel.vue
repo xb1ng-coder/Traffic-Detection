@@ -21,25 +21,46 @@ import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { LineChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
+import { GridComponent, TooltipComponent, TitleComponent } from 'echarts/components'
 
-use([CanvasRenderer, LineChart, GridComponent, TooltipComponent])
+use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, TitleComponent])
 
 const props = defineProps({
   chartData: Object,
 })
 
-const baseChartConfig = {
-  animation: false,
-  grid: { top: 20, right: 10, bottom: 20, left: 40 },
-  tooltip: { trigger: 'axis', textStyle: { fontSize: 11 } },
-  xAxis: { type: 'category', show: false },
-  yAxis: { type: 'value', splitLine: { lineStyle: { color: '#1a2a3a' } }, axisLabel: { color: '#7a8a9a', fontSize: 10 } },
-}
-
 function makeLineOption(data, color, name, unit = '') {
+  const unitLabel = unit ? ` (${unit})` : ''
   return {
-    ...baseChartConfig,
+    animation: false,
+    grid: { top: 24, right: 12, bottom: 18, left: 46 },
+    title: {
+      text: name + unitLabel,
+      left: 4,
+      top: 2,
+      textStyle: {
+        color: color,
+        fontSize: 11,
+        fontWeight: 600,
+      },
+    },
+    tooltip: {
+      trigger: 'axis',
+      textStyle: { fontSize: 11 },
+      formatter: (p) => `${name}: ${p[0]?.value?.toFixed(1)}${unit}`,
+    },
+    xAxis: { type: 'category', show: false },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#1a2a3a' } },
+      axisLabel: {
+        color: '#7a8a9a',
+        fontSize: 10,
+        margin: 8,
+      },
+      splitNumber: 3,
+      minInterval: 1,
+    },
     series: [{
       type: 'line',
       data: data,
@@ -52,20 +73,19 @@ function makeLineOption(data, color, name, unit = '') {
       ]}},
       name,
     }],
-    tooltip: { ...baseChartConfig.tooltip, formatter: (p) => `${name}: ${p[0]?.value?.toFixed(1)}${unit}` },
   }
 }
 
 const fpsOption = computed(() => makeLineOption(
-  props.chartData?.fps_history || [], 'rgb(79, 195, 247)', 'FPS'
+  props.chartData?.fps_history || [], 'rgb(79, 195, 247)', 'FPS', '帧/秒'
 ))
 
 const cpuOption = computed(() => makeLineOption(
-  props.chartData?.cpu_history || [], 'rgb(255, 152, 0)', 'CPU', '%'
+  props.chartData?.cpu_history || [], 'rgb(255, 152, 0)', 'CPU 占用', '%'
 ))
 
 const trackOption = computed(() => makeLineOption(
-  props.chartData?.track_history || [], 'rgb(105, 240, 174)', '车辆数'
+  props.chartData?.track_history || [], 'rgb(105, 240, 174)', '跟踪车辆数', '辆'
 ))
 </script>
 
@@ -94,7 +114,7 @@ const trackOption = computed(() => makeLineOption(
 }
 
 .chart-wrapper {
-  height: 80px;
+  height: 90px;
 }
 
 .chart {
