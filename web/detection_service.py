@@ -192,6 +192,24 @@ class DetectionService:
         self.stats['mem_mb'] = float(frame_data['mem_mb'])
         self.stats['track_count'] = int(frame_data['track_count'])
 
+        # 累计事件统计
+        tracks = frame_data.get('tracks', [])
+        parked_count = sum(1 for t in tracks if t.get('events', {}).get('is_parked'))
+        slow_count = sum(1 for t in tracks if t.get('events', {}).get('is_slow'))
+        wrong_way_count = sum(1 for t in tracks if t.get('events', {}).get('is_wrong_way'))
+        intrusion_count = sum(1 for t in tracks if t.get('events', {}).get('is_intruding'))
+        is_congested = frame_data.get('congestion', {}).get('is_congested', False)
+
+        self.stats['total_parked'] += parked_count
+        self.stats['total_slow'] += slow_count
+        self.stats['total_wrong_way'] += wrong_way_count
+        self.stats['total_intrusion'] += intrusion_count
+        if is_congested:
+            self.stats['congestion_frames'] += 1
+        self.stats['total_events'] = (self.stats['total_parked'] + self.stats['total_slow']
+                                      + self.stats['total_wrong_way'] + self.stats['total_intrusion']
+                                      + self.stats['congestion_frames'])
+
         # 历史数据（最近200帧）
         self._fps_history.append(self.stats['fps'])
         self._cpu_history.append(frame_data['cpu_percent'])
