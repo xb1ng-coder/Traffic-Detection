@@ -505,6 +505,7 @@ class Tracker:
                         vid_writer[vi] = cv2.VideoWriter(cur_save_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
                     vid_writer[vi].write(im0)
                 # Web 回调：跳帧帧也推送
+                _skip_cpu_pct = None
                 if self.frame_callback:
                     _skip_current_ids = set()
                     _skip_outputs = outputs if len(outputs) > 0 else None
@@ -517,8 +518,9 @@ class Tracker:
                         wrong_way_detector, intrusion_detector,
                         _skip_current_ids, _skip_outputs, names)
                     self.frame_callback(im0, skip_frame_data)
+                    _skip_cpu_pct = skip_frame_data['cpu_percent']
                 _record_frame_latency(frame_start)
-                _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
+                _cpu_mem_samples.append((_skip_cpu_pct if _skip_cpu_pct is not None else process.cpu_percent(), process.memory_info().rss))
                 continue
             # ---- 降频跳帧结束 ----
 
@@ -706,6 +708,7 @@ class Tracker:
                     vid_writer[i].write(im0)
 
                 # Web 回调：推送标注帧 + 事件数据
+                _cpu_pct_sample = None
                 if self.frame_callback:
                     _current_ids = set()
                     _outputs = outputs if len(outputs) > 0 else None
@@ -718,10 +721,11 @@ class Tracker:
                         wrong_way_detector, intrusion_detector,
                         _current_ids, _outputs, names)
                     self.frame_callback(im0, frame_data)
+                    _cpu_pct_sample = frame_data['cpu_percent']
 
                 # 记录帧处理延迟和资源占用
                 _record_frame_latency(frame_start)
-                _cpu_mem_samples.append((process.cpu_percent(), process.memory_info().rss))
+                _cpu_mem_samples.append((_cpu_pct_sample if _cpu_pct_sample is not None else process.cpu_percent(), process.memory_info().rss))
 
         # Print results
         total_time = time_sync() - total_start

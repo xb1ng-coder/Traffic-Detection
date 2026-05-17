@@ -259,7 +259,16 @@ class DetectionService:
         was_stopped = False
         try:
             project_dir = _PROJECT_DIR
-            yolo_weights = kwargs.get('yolo_weights') or os.path.join(project_dir, 'models', 'yolov5s.pt')
+            # 根据模型类型选择默认权重
+            model_type = kwargs.get('model_type', 'auto')
+            if not kwargs.get('yolo_weights'):
+                if model_type == 'yolov8':
+                    default_weights = os.path.join(project_dir, 'models', 'yolov8n.pt')
+                else:
+                    default_weights = os.path.join(project_dir, 'models', 'yolov5s.pt')
+                # auto 模式默认用 yolov5s，后续 Tracker 会自动识别
+                kwargs['yolo_weights'] = default_weights
+            yolo_weights = kwargs['yolo_weights']
             deep_sort_weights = kwargs.get('deep_sort_weights') or os.path.join(project_dir, 'models', 'ckpt.t7')
             deep_sort_config = os.path.join(project_dir, 'settings', 'deep_sort.yaml')
             output = kwargs.get('output') or os.path.join(project_dir, 'application', 'main', 'inference', 'output')
