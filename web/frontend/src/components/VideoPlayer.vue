@@ -9,7 +9,12 @@
         @error="onStreamError"
       />
       <div v-else class="video-placeholder">
-        <div class="placeholder-icon">🎥</div>
+        <div class="placeholder-ring">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5,3 19,12 5,21"/>
+            <rect x="1" y="1" width="22" height="22" rx="3"/>
+          </svg>
+        </div>
         <p>{{ isRunning ? '连接中...' : '上传或选择视频开始检测' }}</p>
       </div>
     </div>
@@ -48,7 +53,7 @@ function onStreamError(e) {
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #000;
+  background: #04040a;
 }
 
 .video-container {
@@ -68,15 +73,29 @@ function onStreamError(e) {
 
 .video-placeholder {
   text-align: center;
-  color: #5a6a7a;
 }
 
-.placeholder-icon {
-  font-size: 64px;
-  margin-bottom: 12px;
+.placeholder-ring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #475569;
+  margin-bottom: 20px;
+  transition: all 0.3s;
+}
+.video-placeholder:hover .placeholder-ring {
+  color: #64748b;
+  border-color: rgba(255,255,255,0.08);
 }
 
 .video-placeholder p {
-  font-size: 14px;
+  font-size: 13px;
+  color: #475569;
+  font-weight: 450;
 }
 </style>

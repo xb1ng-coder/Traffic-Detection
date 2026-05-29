@@ -1,18 +1,27 @@
 <template>
   <div class="config-panel">
-    <div class="panel-title">
-      <span class="title-text">检测参数设置</span>
+    <div class="panel-header">
+      <span class="panel-title">检测参数设置</span>
       <button class="btn-reset" @click="resetAll" title="恢复全部默认值">
-        <span class="reset-icon">↺</span> 重置
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="1 4 1 10 7 10"/>
+          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+        </svg>
+        重置
       </button>
     </div>
-    <div class="param-hint">参数将在启动检测时生效，请先完成配置再开始检测</div>
+    <div class="param-hint">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+      </svg>
+      参数将在启动检测时生效，请先完成配置再开始检测
+    </div>
     <div class="save-video-option">
       <label class="save-video-label">
         <input type="checkbox" v-model="saveVideo" class="save-video-checkbox" />
         <span class="save-video-text">保存检测视频</span>
       </label>
-      <span class="param-tip" style="margin-left: 4px;"
+      <span class="param-tip"
         @mouseenter="showTip($event, '勾选后，检测完成时将自动弹出下载提示，可保存带标注的检测视频')"
         @mouseleave="hideTip">?</span>
     </div>
@@ -20,7 +29,9 @@
       <div v-for="(section, sectionKey) in paramDefs" :key="sectionKey" class="param-section">
         <div class="section-header" @click="toggleSection(sectionKey)">
           <span class="section-label">{{ section.label }}</span>
-          <span class="section-arrow" :class="{ collapsed: collapsedSections[sectionKey] }">▾</span>
+          <svg class="section-arrow" :class="{ collapsed: collapsedSections[sectionKey] }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
         </div>
         <transition name="section-expand">
           <div v-show="!collapsedSections[sectionKey]" class="section-body">
@@ -32,7 +43,6 @@
                   @mouseleave="hideTip">?</span>
               </div>
 
-              <!-- select -->
               <div v-if="param.type === 'select'" class="control-wrap">
                 <select v-model="form[paramKey]" class="param-select">
                   <option v-for="opt in param.options" :key="opt.value" :value="opt.value">
@@ -41,7 +51,6 @@
                 </select>
               </div>
 
-              <!-- slider -->
               <div v-else-if="param.type === 'slider'" class="control-wrap slider-wrap">
                 <div class="slider-track-wrap">
                   <div class="slider-fill" :style="{ width: sliderPercent(paramKey, param) + '%' }"></div>
@@ -57,7 +66,6 @@
                 <span class="slider-value">{{ formatSlider(form[paramKey], param) }}</span>
               </div>
 
-              <!-- number -->
               <div v-else-if="param.type === 'number'" class="control-wrap number-wrap">
                 <button class="num-btn" @click="stepValue(paramKey, param, -1)" :disabled="form[paramKey] <= (param.min ?? -Infinity)">−</button>
                 <input
@@ -71,7 +79,6 @@
                 <button class="num-btn" @click="stepValue(paramKey, param, 1)" :disabled="form[paramKey] >= (param.max ?? Infinity)">+</button>
               </div>
 
-              <!-- text -->
               <div v-else-if="param.type === 'text'" class="control-wrap">
                 <input
                   type="text"
@@ -86,7 +93,6 @@
       </div>
     </div>
 
-    <!-- Tooltip 渲染到 body，避免被 overflow 裁剪 -->
     <Teleport to="body">
       <transition name="tip-fade">
         <div v-if="tipVisible" class="tip-popup-global" :style="tipStyle">{{ tipText }}</div>
@@ -104,14 +110,12 @@ const emit = defineEmits(['paramsChange'])
 const paramDefs = ref({})
 const defaults = reactive({})
 
-// 显式定义分组显示顺序
 const SECTION_ORDER = ['model', 'parking', 'congestion', 'wrong_way', 'intrusion', 'resource']
 
 const collapsedSections = reactive({})
 const form = reactive({})
 const saveVideo = ref(false)
 
-// Tooltip 状态
 const tipVisible = ref(false)
 const tipText = ref('')
 const tipStyle = ref({})
@@ -149,7 +153,6 @@ function showTip(event, text) {
   const rect = event.target.getBoundingClientRect()
   tipText.value = text
   tipVisible.value = true
-  // 先设一个临时位置，计算后再调整
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - 220))
   const top = rect.top - 8
   tipStyle.value = {
@@ -219,64 +222,65 @@ onMounted(() => {
 
 <style scoped>
 .config-panel {
-  background: #1a2a3a;
-  border: 1px solid #2a3a4a;
-  border-radius: 8px;
-  padding: 12px;
+  background: transparent;
+  padding: 14px;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.panel-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #4fc3f7;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #2a3a4a;
+.panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 10px;
 }
 
-.title-text {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .btn-reset {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 3px;
-  background: rgba(79, 195, 247, 0.08);
-  border: 1px solid #3a4a5a;
-  color: #81d4fa;
-  border-radius: 4px;
-  padding: 3px 10px;
+  gap: 4px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+  color: #94a3b8;
+  border-radius: 8px;
+  padding: 4px 12px;
   font-size: 11px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 .btn-reset:hover {
-  background: rgba(79, 195, 247, 0.15);
-  border-color: #4fc3f7;
-}
-.reset-icon {
-  font-size: 12px;
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.12);
+  color: #e2e8f0;
 }
 
 .param-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   font-size: 11px;
-  color: #ffa726;
-  background: rgba(255, 167, 38, 0.08);
-  border: 1px solid rgba(255, 167, 38, 0.2);
-  border-radius: 5px;
-  padding: 6px 10px;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.06);
+  border: 1px solid rgba(251, 191, 36, 0.12);
+  border-radius: 8px;
+  padding: 8px 10px;
   margin-bottom: 8px;
   line-height: 1.5;
+}
+.param-hint svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  opacity: 0.7;
 }
 
 .save-video-option {
@@ -284,27 +288,27 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   margin-bottom: 8px;
-  padding: 6px 10px;
-  background: rgba(15, 25, 35, 0.5);
-  border: 1px solid #2a3a4a;
-  border-radius: 6px;
+  padding: 8px 12px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.04);
+  border-radius: 10px;
 }
 .save-video-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
   user-select: none;
 }
 .save-video-checkbox {
-  width: 15px;
-  height: 15px;
-  accent-color: #4fc3f7;
+  width: 16px;
+  height: 16px;
+  accent-color: #3b82f6;
   cursor: pointer;
 }
 .save-video-text {
   font-size: 12px;
-  color: #c8d6e5;
+  color: #cbd5e1;
   font-weight: 500;
 }
 
@@ -312,23 +316,11 @@ onMounted(() => {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #2a3a4a transparent;
-}
-.param-sections::-webkit-scrollbar {
-  width: 4px;
-}
-.param-sections::-webkit-scrollbar-track {
-  background: transparent;
-}
-.param-sections::-webkit-scrollbar-thumb {
-  background: #2a3a4a;
-  border-radius: 2px;
 }
 
 .param-section {
   margin-bottom: 2px;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -336,21 +328,21 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   cursor: pointer;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: 8px;
+  transition: background 0.15s;
   user-select: none;
 }
 .section-header:hover {
-  background: rgba(79, 195, 247, 0.06);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .section-arrow {
-  font-size: 12px;
-  color: #5a6a7a;
+  color: #64748b;
   margin-left: auto;
   transition: transform 0.25s ease;
+  flex-shrink: 0;
 }
 .section-arrow.collapsed {
   transform: rotate(-90deg);
@@ -359,15 +351,14 @@ onMounted(() => {
 .section-label {
   font-size: 12px;
   font-weight: 600;
-  color: #c8d6e5;
+  color: #cbd5e1;
 }
 
 .section-body {
-  padding: 4px 10px 10px;
+  padding: 4px 12px 12px;
   overflow: hidden;
 }
 
-/* section expand/collapse transition */
 .section-expand-enter-active,
 .section-expand-leave-active {
   transition: max-height 0.25s ease, opacity 0.2s ease;
@@ -383,26 +374,27 @@ onMounted(() => {
 
 .param-item {
   margin-bottom: 10px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: rgba(15, 25, 35, 0.5);
-  border: 1px solid transparent;
-  transition: all 0.2s;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.03);
+  transition: all 0.15s;
 }
 .param-item:hover {
-  border-color: #2a3a4a;
+  background: rgba(255,255,255,0.04);
+  border-color: rgba(255,255,255,0.06);
 }
 
 .param-label-row {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .param-label {
   font-size: 11px;
-  color: #90a4ae;
+  color: #94a3b8;
   font-weight: 500;
 }
 
@@ -413,31 +405,33 @@ onMounted(() => {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #2a3a4a;
-  color: #7a8a9a;
+  background: rgba(255,255,255,0.08);
+  color: #64748b;
   font-size: 9px;
   cursor: help;
   flex-shrink: 0;
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 .param-tip:hover {
-  background: #3a4a5a;
-  color: #b0bec5;
+  background: rgba(255,255,255,0.14);
+  color: #94a3b8;
 }
 
-/* 全局 Tooltip（通过 Teleport 渲染到 body，不被 overflow 裁剪） */
 .tip-popup-global {
   position: fixed;
-  background: #2a3a4a;
-  color: #c8d6e5;
+  background: rgba(30, 30, 46, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #e2e8f0;
   font-size: 11px;
-  line-height: 1.4;
-  padding: 8px 12px;
-  border-radius: 6px;
+  line-height: 1.5;
+  padding: 10px 14px;
+  border-radius: 10px;
   white-space: normal;
   width: 220px;
   z-index: 99999;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
 .tip-popup-global::after {
@@ -446,9 +440,8 @@ onMounted(() => {
   top: 100%;
   left: 20px;
   border: 5px solid transparent;
-  border-top-color: #2a3a4a;
+  border-top-color: rgba(30, 30, 46, 0.95);
 }
-
 .tip-fade-enter-active,
 .tip-fade-leave-active {
   transition: opacity 0.15s ease;
@@ -464,44 +457,45 @@ onMounted(() => {
 
 .param-select {
   width: 100%;
-  padding: 6px 10px;
-  background: #0f1923;
-  border: 1px solid #2a3a4a;
-  border-radius: 5px;
-  color: #e0e6ed;
-  font-size: 11px;
+  padding: 7px 28px 7px 12px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  color: #e2e8f0;
+  font-size: 12px;
   outline: none;
-  transition: all 0.2s;
+  transition: border-color 0.15s;
   cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%237a8a9a'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2364748b'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 8px center;
-  padding-right: 24px;
+  background-position: right 10px center;
+}
+.param-select:hover {
+  border-color: rgba(255,255,255,0.14);
 }
 .param-select:focus {
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.12);
+  border-color: rgba(59, 130, 246, 0.4);
 }
 .param-select option {
-  background: #0f1923;
+  background: #1a1a2e;
+  color: #e2e8f0;
 }
 
 .param-input {
   width: 100%;
-  padding: 6px 10px;
-  background: #0f1923;
-  border: 1px solid #2a3a4a;
-  border-radius: 5px;
-  color: #e0e6ed;
-  font-size: 11px;
+  padding: 7px 12px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  color: #e2e8f0;
+  font-size: 12px;
   outline: none;
-  transition: all 0.2s;
+  transition: border-color 0.15s;
 }
 .param-input:focus {
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.12);
+  border-color: rgba(59, 130, 246, 0.4);
 }
 
 /* Slider */
@@ -525,7 +519,7 @@ onMounted(() => {
   top: 50%;
   transform: translateY(-50%);
   height: 4px;
-  background: linear-gradient(90deg, #4fc3f7, #81d4fa);
+  background: linear-gradient(90deg, #3b82f6, #818cf8);
   border-radius: 2px;
   pointer-events: none;
   transition: width 0.05s;
@@ -536,7 +530,7 @@ onMounted(() => {
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
-  background: #2a3a4a;
+  background: rgba(255,255,255,0.1);
   border-radius: 2px;
   outline: none;
   position: relative;
@@ -548,35 +542,34 @@ onMounted(() => {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #4fc3f7;
+  background: #818cf8;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px rgba(129, 140, 248, 0.3);
   position: relative;
   z-index: 2;
 }
 .param-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.25);
-  box-shadow: 0 0 8px rgba(79, 195, 247, 0.4);
+  transform: scale(1.2);
+  box-shadow: 0 0 0 8px rgba(129, 140, 248, 0.12);
 }
 .param-slider::-webkit-slider-thumb:active {
-  transform: scale(1.15);
-  box-shadow: 0 0 12px rgba(79, 195, 247, 0.5);
+  transform: scale(1.1);
 }
 
 .slider-value {
-  min-width: 40px;
-  text-align: right;
+  min-width: 44px;
+  text-align: center;
   font-size: 12px;
-  color: #4fc3f7;
+  color: #c7d2fe;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  background: rgba(79, 195, 247, 0.08);
-  padding: 2px 6px;
-  border-radius: 4px;
+  background: rgba(129, 140, 248, 0.1);
+  padding: 2px 8px;
+  border-radius: 6px;
 }
 
-/* Number input with +/- buttons */
+/* Number input */
 .number-wrap {
   display: flex;
   align-items: center;
@@ -584,13 +577,13 @@ onMounted(() => {
 }
 
 .num-btn {
-  width: 28px;
-  height: 28px;
-  background: #0f1923;
-  border: 1px solid #2a3a4a;
-  color: #81d4fa;
+  width: 30px;
+  height: 30px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #94a3b8;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -599,22 +592,22 @@ onMounted(() => {
   flex-shrink: 0;
 }
 .num-btn:hover:not(:disabled) {
-  background: #1a2a3a;
-  border-color: #4fc3f7;
-  color: #4fc3f7;
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.14);
+  color: #e2e8f0;
 }
 .num-btn:active:not(:disabled) {
-  background: rgba(79, 195, 247, 0.15);
+  background: rgba(255,255,255,0.12);
 }
 .num-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.25;
   cursor: not-allowed;
 }
 .num-btn:first-child {
-  border-radius: 5px 0 0 5px;
+  border-radius: 8px 0 0 8px;
 }
 .num-btn:last-child {
-  border-radius: 0 5px 5px 0;
+  border-radius: 0 8px 8px 0;
 }
 
 .number-input {

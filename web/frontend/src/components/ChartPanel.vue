@@ -1,6 +1,8 @@
 <template>
   <div class="chart-panel">
-    <h3 class="panel-title">统计图表</h3>
+    <div class="panel-header">
+      <span class="panel-title">统计图表</span>
+    </div>
     <div class="charts-container">
       <div class="chart-wrapper">
         <VChart :option="fpsOption" autoresize class="chart" />
@@ -29,32 +31,36 @@ const props = defineProps({
   chartData: Object,
 })
 
+const grid = { top: 22, right: 14, bottom: 18, left: 44 }
+
 function makeLineOption(data, color, name, unit = '') {
   const unitLabel = unit ? ` (${unit})` : ''
   return {
     animation: false,
-    grid: { top: 24, right: 12, bottom: 18, left: 46 },
+    grid,
     title: {
       text: name + unitLabel,
       left: 4,
       top: 2,
       textStyle: {
-        color: color,
-        fontSize: 11,
-        fontWeight: 600,
+        color: '#94a3b8',
+        fontSize: 10,
+        fontWeight: 500,
       },
     },
     tooltip: {
       trigger: 'axis',
       textStyle: { fontSize: 11 },
+      backgroundColor: 'rgba(22,22,36,0.9)',
+      borderColor: 'rgba(255,255,255,0.08)',
       formatter: (p) => `${name}: ${p[0]?.value?.toFixed(1)}${unit}`,
     },
     xAxis: { type: 'category', show: false },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: '#1a2a3a' } },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
       axisLabel: {
-        color: '#7a8a9a',
+        color: '#64748b',
         fontSize: 10,
         margin: 8,
       },
@@ -66,51 +72,69 @@ function makeLineOption(data, color, name, unit = '') {
       data: data,
       smooth: true,
       symbol: 'none',
-      lineStyle: { color, width: 2 },
-      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-        { offset: 0, color: color.replace(')', ', 0.3)').replace('rgb', 'rgba') },
-        { offset: 1, color: 'transparent' },
-      ]}},
+      lineStyle: { color, width: 1.5 },
+      areaStyle: {
+        color: {
+          type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+          colorStops: [
+            { offset: 0, color: hexToRgba(color, 0.18) },
+            { offset: 1, color: 'transparent' },
+          ],
+        },
+      },
       name,
     }],
   }
 }
 
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
 const fpsOption = computed(() => makeLineOption(
-  props.chartData?.fps_history || [], 'rgb(79, 195, 247)', 'FPS', '帧/秒'
+  props.chartData?.fps_history || [], '#818cf8', 'FPS', '帧/秒'
 ))
 
 const cpuOption = computed(() => makeLineOption(
-  props.chartData?.cpu_history || [], 'rgb(255, 152, 0)', 'CPU 占用', '%'
+  props.chartData?.cpu_history || [], '#fb923c', 'CPU 占用', '%'
 ))
 
 const trackOption = computed(() => makeLineOption(
-  props.chartData?.track_history || [], 'rgb(105, 240, 174)', '跟踪车辆数', '辆'
+  props.chartData?.track_history || [], '#34d399', '跟踪车辆数', '辆'
 ))
 </script>
 
 <style scoped>
 .chart-panel {
-  background: #1a2a3a;
-  border: 1px solid #2a3a4a;
-  border-radius: 8px;
-  padding: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 14px;
+  padding: 16px;
   flex-shrink: 0;
 }
 
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .panel-title {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
-  color: #4fc3f7;
-  margin-bottom: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid #2a3a4a;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .charts-container {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
 .chart-wrapper {
