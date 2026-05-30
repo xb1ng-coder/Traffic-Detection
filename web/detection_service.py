@@ -171,6 +171,12 @@ class DetectionService:
         self.error_msg = ''
         self.output_video_path = ''
         self.report = None
+        # 状态转换计数：记录上一帧各事件状态的 track_id 集合
+        self._prev_parked_ids = set()
+        self._prev_slow_ids = set()
+        self._prev_wrong_way_ids = set()
+        self._prev_intruding_ids = set()
+        self._prev_congested = False
 
     def _frame_callback(self, frame, frame_data):
         """Tracker 每帧回调：缓存帧数据、推送 SSE"""
@@ -192,23 +198,29 @@ class DetectionService:
         self.stats['mem_mb'] = float(frame_data['mem_mb'])
         self.stats['track_count'] = int(frame_data['track_count'])
 
-        # 累计事件统计
+        # 累计事件统计（状态转换计数：仅 False→True 计为新事件）
         tracks = frame_data.get('tracks', [])
-        parked_count = sum(1 for t in tracks if t.get('events', {}).get('is_parked'))
-        slow_count = sum(1 for t in tracks if t.get('events', {}).get('is_slow'))
-        wrong_way_count = sum(1 for t in tracks if t.get('events', {}).get('is_wrong_way'))
-        intrusion_count = sum(1 for t in tracks if t.get('events', {}).get('is_intruding'))
+        cur_parked_ids = set(t['track_id'] for t in tracks if t.get('events', {}).get('is_parked'))
+        cur_slow_ids = set(t['track_id'] for t in tracks if t.get('events', {}).get('is_slow'))
+        cur_wrong_way_ids = set(t['track_id'] for t in tracks if t.get('events', {}).get('is_wrong_way'))
+        cur_intruding_ids = set(t['track_id'] for t in tracks if t.get('events', {}).get('is_intruding'))
         is_congested = frame_data.get('congestion', {}).get('is_congested', False)
 
-        self.stats['total_parked'] += parked_count
-        self.stats['total_slow'] += slow_count
-        self.stats['total_wrong_way'] += wrong_way_count
-        self.stats['total_intrusion'] += intrusion_count
-        if is_congested:
+        self.stats['total_parked'] += len(cur_parked_ids - self._prev_parked_ids)
+        self.stats['total_slow'] += len(cur_slow_ids - self._prev_slow_ids)
+        self.stats['total_wrong_way'] += len(cur_wrong_way_ids - self._prev_wrong_way_ids)
+        self.stats['total_intrusion'] += len(cur_intruding_ids - self._prev_intruding_ids)
+        if is_congested and not self._prev_congested:
             self.stats['congestion_frames'] += 1
         self.stats['total_events'] = (self.stats['total_parked'] + self.stats['total_slow']
                                       + self.stats['total_wrong_way'] + self.stats['total_intrusion']
                                       + self.stats['congestion_frames'])
+
+        self._prev_parked_ids = cur_parked_ids
+        self._prev_slow_ids = cur_slow_ids
+        self._prev_wrong_way_ids = cur_wrong_way_ids
+        self._prev_intruding_ids = cur_intruding_ids
+        self._prev_congested = is_congested
 
         # 历史数据（最近200帧）
         self._fps_history.append(self.stats['fps'])

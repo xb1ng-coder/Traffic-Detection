@@ -278,11 +278,17 @@ class Tracker:
         all_confidences = []           # 所有检测框的置信度
         detected_classes = set()       # 检测到的类别 ID 集合
         all_track_ids = set()          # 所有出现过的跟踪 ID
-        total_parked = 0               # 累计停车事件数
-        total_slow = 0                 # 累计低速事件数
-        total_wrong_way = 0            # 累计逆行事件数
-        total_intrusion = 0            # 累计入侵事件数
-        congestion_frames = 0          # 拥堵帧数
+        total_parked = 0               # 累计停车事件数（独立事件，非帧累加）
+        total_slow = 0                 # 累计低速事件数（独立事件）
+        total_wrong_way = 0            # 累计逆行事件数（独立事件）
+        total_intrusion = 0            # 累计入侵事件数（独立事件）
+        congestion_frames = 0          # 拥堵事件数（独立事件）
+        # 上一帧的事件状态，用于检测状态转换（False→True 才计为一次新事件）
+        prev_parked_ids = set()
+        prev_slow_ids = set()
+        prev_wrong_way_ids = set()
+        prev_intruding_ids = set()
+        prev_congested = False
         frames_with_detection = 0      # 有检测结果的帧数
         max_det_per_frame = 0          # 单帧最大检测数
 
@@ -461,15 +467,24 @@ class Tracker:
                             intrusion_detector.remove(tid)
 
                     congestion_detector.check_congestion()
-                    if congestion_detector.is_congested:
+                    if congestion_detector.is_congested and not prev_congested:
                         congestion_frames += 1
+                    prev_congested = congestion_detector.is_congested
                     wrong_way_ids = set(wrong_way_detector.get_wrong_way_ids()) & current_ids if wrong_way_detector else set()
-                    total_parked += len(parked_ids & current_ids)
-                    total_slow += congestion_detector.slow_count
+                    # 状态转换计数：仅 False→True 计为新事件
+                    new_parked = (parked_ids & current_ids) - prev_parked_ids
+                    total_parked += len(new_parked)
+                    prev_parked_ids = parked_ids & current_ids
+                    cur_slow_ids = set(congestion_detector.is_slow.keys()) & current_ids
+                    total_slow += len(cur_slow_ids - prev_slow_ids)
+                    prev_slow_ids = cur_slow_ids
                     if wrong_way_detector:
-                        total_wrong_way += len(wrong_way_ids)
+                        total_wrong_way += len(wrong_way_ids - prev_wrong_way_ids)
+                        prev_wrong_way_ids = wrong_way_ids.copy()
                     if intrusion_detector:
-                        total_intrusion += intrusion_detector.intrusion_count
+                        cur_intruding_ids = set(intrusion_detector.is_intruding.keys()) & current_ids
+                        total_intrusion += len(cur_intruding_ids - prev_intruding_ids)
+                        prev_intruding_ids = cur_intruding_ids
 
                     congestion_text = congestion_detector.get_status_text()
                     if congestion_text:
@@ -671,16 +686,24 @@ class Tracker:
 
                         # 拥堵判定（所有车辆更新完毕后）
                         congestion_detector.check_congestion()
-                        if congestion_detector.is_congested:
+                        if congestion_detector.is_congested and not prev_congested:
                             congestion_frames += 1
+                        prev_congested = congestion_detector.is_congested
                         wrong_way_ids = set(wrong_way_detector.get_wrong_way_ids()) & tracker_ids if wrong_way_detector else set()
-                        # 累计事件统计
-                        total_parked += len(parked_ids & tracker_ids)
-                        total_slow += congestion_detector.slow_count
+                        # 状态转换计数：仅 False→True 计为新事件
+                        new_parked = (parked_ids & tracker_ids) - prev_parked_ids
+                        total_parked += len(new_parked)
+                        prev_parked_ids = parked_ids & tracker_ids
+                        cur_slow_ids = set(congestion_detector.is_slow.keys()) & tracker_ids
+                        total_slow += len(cur_slow_ids - prev_slow_ids)
+                        prev_slow_ids = cur_slow_ids
                         if wrong_way_detector:
-                            total_wrong_way += len(wrong_way_ids)
+                            total_wrong_way += len(wrong_way_ids - prev_wrong_way_ids)
+                            prev_wrong_way_ids = wrong_way_ids.copy()
                         if intrusion_detector:
-                            total_intrusion += intrusion_detector.intrusion_count
+                            cur_intruding_ids = set(intrusion_detector.is_intruding.keys()) & tracker_ids
+                            total_intrusion += len(cur_intruding_ids - prev_intruding_ids)
+                            prev_intruding_ids = cur_intruding_ids
                         congestion_text = congestion_detector.get_status_text()
                         if congestion_text:
                             cv2.putText(im0, congestion_text, (10, 50),
@@ -738,14 +761,23 @@ class Tracker:
                                     intrusion_detector.remove(tid)
 
                             congestion_detector.check_congestion()
-                            if congestion_detector.is_congested:
+                            if congestion_detector.is_congested and not prev_congested:
                                 congestion_frames += 1
-                            total_parked += len(set(parking_detector.get_parked_ids()) & tracker_ids)
-                            total_slow += congestion_detector.slow_count
+                            prev_congested = congestion_detector.is_congested
+                            cur_parked_ids = set(parking_detector.get_parked_ids()) & tracker_ids
+                            total_parked += len(cur_parked_ids - prev_parked_ids)
+                            prev_parked_ids = cur_parked_ids
+                            cur_slow_ids = set(congestion_detector.is_slow.keys()) & tracker_ids
+                            total_slow += len(cur_slow_ids - prev_slow_ids)
+                            prev_slow_ids = cur_slow_ids
                             if wrong_way_detector:
-                                total_wrong_way += len(set(wrong_way_detector.get_wrong_way_ids()) & tracker_ids)
+                                cur_wrong_ids = set(wrong_way_detector.get_wrong_way_ids()) & tracker_ids
+                                total_wrong_way += len(cur_wrong_ids - prev_wrong_way_ids)
+                                prev_wrong_way_ids = cur_wrong_ids.copy()
                             if intrusion_detector:
-                                total_intrusion += intrusion_detector.intrusion_count
+                                cur_intruding_ids = set(intrusion_detector.is_intruding.keys()) & tracker_ids
+                                total_intrusion += len(cur_intruding_ids - prev_intruding_ids)
+                                prev_intruding_ids = cur_intruding_ids
                     # 注意：update() 已调用时不再调 increment_ages()，
                     # 否则会删除 update() 中刚匹配的 Tentative 轨迹，
                     # 导致轨迹永远无法升级为 Confirmed
@@ -946,7 +978,7 @@ class Tracker:
         print(f"    低速事件:        {total_slow}")
         print(f"    逆行事件:        {total_wrong_way}")
         print(f"    入侵事件:        {total_intrusion}")
-        print(f"    拥堵帧数:        {congestion_frames}")
+        print(f"    拥堵事件:        {congestion_frames}")
         print(f"    事件总计:        {total_events}")
         if frame_sampler.enabled:
             print(f"  降频采样:")
