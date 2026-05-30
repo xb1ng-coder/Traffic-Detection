@@ -587,6 +587,12 @@ class Tracker:
                         deepsort.increment_ages()
 
                     # Visualize deepsort outputs
+                    # 获取 tracker 中所有活跃轨迹（含 Tentative），用于事件检测和清理
+                    tracker_ids = set()
+                    for t in deepsort.tracker.tracks:
+                        if not t.is_deleted():
+                            tracker_ids.add(t.track_id)
+
                     if len(outputs) > 0:
                         current_ids = set()
                         for output in outputs:
@@ -630,26 +636,46 @@ class Tracker:
                                 color = colors(c, True)
                             annotator.box_label(bboxes, label, color=color)
 
-                        # 清除已消失目标的检测记录
+                        # 更新被输出过滤掉的轨迹（Tentative 等）的事件检测器,
+                        # 防止它们因不在 current_ids 中被错误清理而重置状态
+                        extra_ids = tracker_ids - current_ids
+                        for tid in extra_ids:
+                            # 从 tracker 中取出 Kalman 预测的 bbox
+                            for t in deepsort.tracker.tracks:
+                                if t.track_id == tid:
+                                    tlwh = t.to_tlwh()
+                                    ex1, ey1, ex2, ey2 = deepsort._tlwh_to_xyxy(tlwh)
+                                    ebbox = [ex1, ey1, ex2, ey2]
+                                    break
+                            else:
+                                continue
+                            parking_detector.update(tid, ebbox)
+                            congestion_detector.update(tid, ebbox)
+                            if wrong_way_detector:
+                                wrong_way_detector.update(tid, ebbox)
+                            if intrusion_detector:
+                                intrusion_detector.update(tid, ebbox)
+
+                        # 清除已消失目标的检测记录（基于 tracker 所有活跃轨迹）
                         parked_ids = set(parking_detector.get_parked_ids())
-                        for tid in list(parked_ids - current_ids):
+                        for tid in list(parked_ids - tracker_ids):
                             parking_detector.remove(tid)
-                        for tid in list(set(congestion_detector.is_slow.keys()) - current_ids):
+                        for tid in list(set(congestion_detector.is_slow.keys()) - tracker_ids):
                             congestion_detector.remove(tid)
                         if wrong_way_detector:
-                            for tid in list(set(wrong_way_detector.is_wrong_way.keys()) - current_ids):
+                            for tid in list(set(wrong_way_detector.is_wrong_way.keys()) - tracker_ids):
                                 wrong_way_detector.remove(tid)
                         if intrusion_detector:
-                            for tid in list(set(intrusion_detector.is_intruding.keys()) - current_ids):
+                            for tid in list(set(intrusion_detector.is_intruding.keys()) - tracker_ids):
                                 intrusion_detector.remove(tid)
 
                         # 拥堵判定（所有车辆更新完毕后）
                         congestion_detector.check_congestion()
                         if congestion_detector.is_congested:
                             congestion_frames += 1
-                        wrong_way_ids = set(wrong_way_detector.get_wrong_way_ids()) & current_ids if wrong_way_detector else set()
+                        wrong_way_ids = set(wrong_way_detector.get_wrong_way_ids()) & tracker_ids if wrong_way_detector else set()
                         # 累计事件统计
-                        total_parked += len(parked_ids & current_ids)
+                        total_parked += len(parked_ids & tracker_ids)
                         total_slow += congestion_detector.slow_count
                         if wrong_way_detector:
                             total_wrong_way += len(wrong_way_ids)
@@ -675,10 +701,51 @@ class Tracker:
                                             cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 165, 255), 2)
 
                         LOGGER.info("{}: {} vehicles, {} parked, {} slow, {} wrong_way, {} intrusion, congested={}".format(
-                            s, len(outputs), len(parked_ids & current_ids),
+                            s, len(outputs), len(parked_ids & tracker_ids),
                             congestion_detector.slow_count, len(wrong_way_ids),
                             intrusion_detector.intrusion_count if intrusion_detector else 0,
                             congestion_detector.is_congested))
+                    else:
+                        # 无 YOLO 检测结果时，仍需更新 tracker 中已有轨迹的事件检测器
+                        if tracker_ids:
+                            for tid in list(tracker_ids):
+                                for t in deepsort.tracker.tracks:
+                                    if t.track_id == tid:
+                                        tlwh = t.to_tlwh()
+                                        ex1, ey1, ex2, ey2 = deepsort._tlwh_to_xyxy(tlwh)
+                                        ebbox = [ex1, ey1, ex2, ey2]
+                                        break
+                                else:
+                                    continue
+                                parking_detector.update(tid, ebbox)
+                                congestion_detector.update(tid, ebbox)
+                                if wrong_way_detector:
+                                    wrong_way_detector.update(tid, ebbox)
+                                if intrusion_detector:
+                                    intrusion_detector.update(tid, ebbox)
+
+                            # 及时清理已消失的轨迹
+                            parked_ids = set(parking_detector.get_parked_ids())
+                            for tid in list(parked_ids - tracker_ids):
+                                parking_detector.remove(tid)
+                            for tid in list(set(congestion_detector.is_slow.keys()) - tracker_ids):
+                                congestion_detector.remove(tid)
+                            if wrong_way_detector:
+                                for tid in list(set(wrong_way_detector.is_wrong_way.keys()) - tracker_ids):
+                                    wrong_way_detector.remove(tid)
+                            if intrusion_detector:
+                                for tid in list(set(intrusion_detector.is_intruding.keys()) - tracker_ids):
+                                    intrusion_detector.remove(tid)
+
+                            congestion_detector.check_congestion()
+                            if congestion_detector.is_congested:
+                                congestion_frames += 1
+                            total_parked += len(set(parking_detector.get_parked_ids()) & tracker_ids)
+                            total_slow += congestion_detector.slow_count
+                            if wrong_way_detector:
+                                total_wrong_way += len(set(wrong_way_detector.get_wrong_way_ids()) & tracker_ids)
+                            if intrusion_detector:
+                                total_intrusion += intrusion_detector.intrusion_count
                     # 注意：update() 已调用时不再调 increment_ages()，
                     # 否则会删除 update() 中刚匹配的 Tentative 轨迹，
                     # 导致轨迹永远无法升级为 Confirmed
@@ -710,16 +777,17 @@ class Tracker:
                 # Web 回调：推送标注帧 + 事件数据
                 _cpu_pct_sample = None
                 if self.frame_callback:
-                    _current_ids = set()
+                    # 使用 tracker 所有活跃轨迹（含 Tentative），保证事件数据完整
+                    _cb_ids = set()
+                    for t in deepsort.tracker.tracks:
+                        if not t.is_deleted():
+                            _cb_ids.add(t.track_id)
                     _outputs = outputs if len(outputs) > 0 else None
-                    if _outputs is not None:
-                        for output in _outputs:
-                            _current_ids.add(int(output[4]))
                     frame_data = self._build_frame_data(
                         frame_idx, im0, frame_start, process,
                         parking_detector, congestion_detector,
                         wrong_way_detector, intrusion_detector,
-                        _current_ids, _outputs, names)
+                        _cb_ids, _outputs, names)
                     self.frame_callback(im0, frame_data)
                     _cpu_pct_sample = frame_data['cpu_percent']
 
