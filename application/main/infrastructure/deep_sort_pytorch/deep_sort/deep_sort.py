@@ -101,9 +101,7 @@ class DeepSort(object):
         - Confirmed 轨迹不会因 time_since_update 累积超过 max_age 被误删
         轨迹的增删管理留给下一次 YOLO 帧的 update() 处理。
 
-        与 update() 不同，此方法返回所有活跃轨迹（包括 Tentative），
-        因为跳帧时 Tentative 轨迹无法通过 YOLO 匹配来升级为 Confirmed，
-        需要在跳帧期间也显示它们的 Kalman 预测位置以保证画框连续性。
+        与 update() 一致，仅返回 Confirmed 轨迹，过滤 Tentative 轨迹。
 
         Args:
             ori_img: 当前帧图像（用于获取画面尺寸）
@@ -114,17 +112,26 @@ class DeepSort(object):
         """
         self.height, self.width = ori_img.shape[:2]
 
-        # 仅推进 Kalman 滤波器，获取预测位置
-        # track.predict() 内部会 increment_age (age+1, time_since_update+1)
-        # 但我们不会调 mark_missed()，所以轨迹不会被跳帧误删
+        # 保存 age / time_since_update，跳帧不应影响轨迹生命周期
+        saved_state = {}
+        for track in self.tracker.tracks:
+            saved_state[track.track_id] = (track.age, track.time_since_update)
+
+        # 推进 Kalman 滤波器，获取预测位置（会递增 age 和 time_since_update）
         self.tracker.predict()
 
-        # 构建输出：返回所有非删除轨迹的 Kalman 预测位置
-        # 包括 Tentative 轨迹，因为跳帧期间它们无法通过匹配升级为 Confirmed
-        # 不限制 time_since_update，因为跳帧期间没有新检测，该值必然累积
+        # 恢复 age / time_since_update：跳帧不应累积 time_since_update，
+        # 否则下次 YOLO 帧的级联匹配会因 time_since_update 过大而无法匹配已有轨迹，
+        # 导致同一车辆被反复分配新 ID
+        for track in self.tracker.tracks:
+            if track.track_id in saved_state:
+                track.age, track.time_since_update = saved_state[track.track_id]
+
+        # 构建输出：仅返回 Confirmed 轨迹的 Kalman 预测位置（与 update() 一致），
+        # 过滤 Tentative 轨迹避免在跳帧画面中出现未确认的"意外框"
         outputs = []
         for track in self.tracker.tracks:
-            if track.is_deleted():
+            if track.is_deleted() or not track.is_confirmed():
                 continue
             box = track.to_tlwh()
             x1, y1, x2, y2 = self._tlwh_to_xyxy(box)
