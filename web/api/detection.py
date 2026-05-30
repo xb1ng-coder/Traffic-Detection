@@ -9,7 +9,7 @@ detection_bp = Blueprint('detection', __name__)
 # ===== 检测参数配置元数据 =====
 DETECTION_PARAMS = {
     'model': {
-        'label': '模型设置',
+        'label': '基本设置',
         'params': {
             'model_type': {
                 'label': '模型类型',
@@ -47,6 +47,24 @@ DETECTION_PARAMS = {
                 'min': 0,
                 'max': 30,
                 'description': '每隔 N 帧处理 1 帧，0=每帧都处理',
+            },
+            'upper_ratio': {
+                'label': '上边界比例',
+                'type': 'slider',
+                'default': 0.4,
+                'min': 0,
+                'max': 1,
+                'step': 0.01,
+                'description': '检测区域上边界 (比例值 0~1)',
+            },
+            'lower_ratio': {
+                'label': '下边界比例',
+                'type': 'slider',
+                'default': 0.9231,
+                'min': 0,
+                'max': 1,
+                'step': 0.01,
+                'description': '检测区域下边界 (比例值 0~1)',
             },
         },
     },
@@ -147,24 +165,6 @@ DETECTION_PARAMS = {
                 'placeholder': 'x1,y1;x2,y2;x3,y3;...',
                 'description': '入侵检测区域多边形顶点，不填则不启用',
             },
-            'upper_ratio': {
-                'label': '上边界比例',
-                'type': 'slider',
-                'default': 0.4,
-                'min': 0,
-                'max': 1,
-                'step': 0.01,
-                'description': '检测区域上边界 (比例值 0~1)',
-            },
-            'lower_ratio': {
-                'label': '下边界比例',
-                'type': 'slider',
-                'default': 0.9231,
-                'min': 0,
-                'max': 1,
-                'step': 0.01,
-                'description': '检测区域下边界 (比例值 0~1)',
-            },
         },
     },
     'resource': {
@@ -215,10 +215,24 @@ DETECTION_PARAMS = {
 }
 
 
+def _get_available_models():
+    """扫描 models/ 目录，返回所有 .pt 文件名（不含扩展名）"""
+    import os
+    project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+    models_dir = os.path.join(project_dir, 'models')
+    models = []
+    if os.path.isdir(models_dir):
+        for f in sorted(os.listdir(models_dir)):
+            if f.endswith('.pt') and os.path.isfile(os.path.join(models_dir, f)):
+                models.append(f[:-3])  # 去掉 .pt 后缀
+    return models
+
+
 def _get_params_with_presets():
     """获取包含设备预设选项的完整参数配置"""
     import copy
     params = copy.deepcopy(DETECTION_PARAMS)
+    # 设备预设
     try:
         from infrastructure.helper.resource_constraint_helper import DEVICE_PRESETS
         preset_options = [{'value': '', 'label': '不启用'}]
@@ -228,6 +242,11 @@ def _get_params_with_presets():
         params['resource']['params']['device_preset']['options'] = preset_options
     except ImportError:
         params['resource']['params']['device_preset']['options'] = [{'value': '', 'label': '不启用'}]
+    # 模型类型：动态扫描 models/ 目录
+    model_options = [{'value': 'auto', 'label': '自动识别'}]
+    for name in _get_available_models():
+        model_options.append({'value': name, 'label': name})
+    params['model']['params']['model_type']['options'] = model_options
     return params
 
 
@@ -235,6 +254,12 @@ def _get_params_with_presets():
 def get_params():
     """获取检测参数配置元数据（含默认值、设备预设等）"""
     return jsonify(_get_params_with_presets())
+
+
+@detection_bp.route('/api/detection/models', methods=['GET'])
+def get_models():
+    """获取可用的 YOLO 模型列表（models/ 目录下的 .pt 文件）"""
+    return jsonify({'models': _get_available_models()})
 
 
 @detection_bp.route('/api/detection/start', methods=['POST'])

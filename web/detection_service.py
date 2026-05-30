@@ -271,15 +271,21 @@ class DetectionService:
         was_stopped = False
         try:
             project_dir = _PROJECT_DIR
-            # 根据模型类型选择默认权重
+            # 根据模型类型选择权重文件
             model_type = kwargs.get('model_type', 'auto')
             if not kwargs.get('yolo_weights'):
-                if model_type == 'yolov8':
-                    default_weights = os.path.join(project_dir, 'models', 'yolov8n.pt')
-                else:
-                    default_weights = os.path.join(project_dir, 'models', 'yolov5s.pt')
-                # auto 模式默认用 yolov5s，后续 Tracker 会自动识别
-                kwargs['yolo_weights'] = default_weights
+                models_dir = os.path.join(project_dir, 'models')
+                if model_type not in ('auto', 'yolov5', 'yolov8'):
+                    # 具体模型名（如 yolov5s, yolov8n）：直接拼接路径
+                    weights_path = os.path.join(models_dir, f'{model_type}.pt')
+                    if os.path.isfile(weights_path):
+                        kwargs['yolo_weights'] = weights_path
+                if not kwargs.get('yolo_weights'):
+                    if model_type == 'yolov8':
+                        default_weights = os.path.join(models_dir, 'yolov8n.pt')
+                    else:
+                        default_weights = os.path.join(models_dir, 'yolov5s.pt')
+                    kwargs['yolo_weights'] = default_weights
             yolo_weights = kwargs['yolo_weights']
             deep_sort_weights = kwargs.get('deep_sort_weights') or os.path.join(project_dir, 'models', 'ckpt.t7')
             deep_sort_config = os.path.join(project_dir, 'settings', 'deep_sort.yaml')
