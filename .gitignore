@@ -21,3 +21,6 @@ inference/output/
 # Build
 web/frontend/dist/
 web/frontend/node_modules/
+
+# Config
+settings.local.json
