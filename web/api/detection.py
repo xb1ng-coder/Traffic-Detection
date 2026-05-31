@@ -242,11 +242,6 @@ def _get_params_with_presets():
         params['resource']['params']['device_preset']['options'] = preset_options
     except ImportError:
         params['resource']['params']['device_preset']['options'] = [{'value': '', 'label': '不启用'}]
-    # 模型类型：动态扫描 models/ 目录
-    model_options = [{'value': 'auto', 'label': '自动识别'}]
-    for name in _get_available_models():
-        model_options.append({'value': name, 'label': name})
-    params['model']['params']['model_type']['options'] = model_options
     return params
 
 
