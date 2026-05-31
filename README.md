@@ -6,7 +6,7 @@
 - **Web 模式** — Vue 3 + Flask 架构，提供视频上传、参数配置、实时视频流和事件推送，适合演示和监控
 
 <p>
-<img src="videos/example3.gif" width="500"/>
+<img width="533" height="303" alt="系统界面1" src="https://github.com/user-attachments/assets/e518e495-e5f7-41ae-8b9a-f09f19aa2822" />
 </p>
 
 ## 快速开始
